@@ -633,8 +633,14 @@ const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
 const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://');
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
-const LONG_RECORD_CHUNK_MS = 5 * 60 * 1000;
-const LONG_RECORD_SILENCE_MS = 3000;
+
+// إعدادات الترجمة الفورية كل ~5 كلمات + الميكروفون المستمر + التقاط الصوت البعيد
+const FAST_WORD_FLUSH_MS = 1650;      // إرسال دفعة سريعة توازي إيقاع ~5 كلمات أثناء الكلام المتواصل
+const FAST_SILENCE_FLUSH_MS = 550;    // مهلة صمت قصيرة جداً لإرسال ما قيل فوراً دون انتظار طويل
+const MAX_STREAM_CHUNK_MS = 2800;     // حد أقصى لأي دفعة صوتية لضمان سرعة الاستجابة الفورية
+const FAR_FIELD_GAIN = 2.6;           // تضخيم برمجي لالتقاط الكلام من مسافة أبعد (ليس فقط قرب الفم)
+const FAR_FIELD_RMS_THRESHOLD = 0.0045;
+const FAR_FIELD_MIN_PEAK = 0.0012;
 
 function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} }
 wakeServer();
@@ -664,8 +670,11 @@ let ws = null, wsReconnectTimer = null, pingInterval = null, myName = 'User', my
 let pc = null, localStream = null, iceCandidatesQueue = [];
 let isCameraOn = true, isWebRtcMicOn = true, callWithVideo = true;
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
-let localRecorder = null, localStreamMic = null, localChunks = [], localStartTime = 0, isLocalProcessing = false;
-let isManualTranslating = false, audioRecorder = null, translationAudioCtx = null;
+
+// محركات التسجيل المستمر الفوري (Local + Remote + 1-to-1 Chat)
+let localContinuousSessions = { A: null, B: null };
+let isManualTranslating = false;
+let remoteStreamEngine = null;
 let myIsCaller = false, _rtcInitiated = false;
 let currentIncomingCall = null, outgoingCallDocId = null, outgoingCallUnsub = null, ringtoneAudio = null;
 
@@ -709,9 +718,9 @@ function setTranslatorMode(isOn) {
   updateTranslatorUI();
   if (appMode === 'remote') {
     if (isOn) {
-      if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
       isWebRtcMicOn = false;
+      if (!isManualTranslating) startManualTranslation();
     } else {
       if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true);
@@ -726,14 +735,15 @@ if (transToggleBtnLocal) transToggleBtnLocal.addEventListener('click', () => set
 function setStatus(s) { statusEl.textContent = s; }
 function resetStatus() {
   if (appMode === 'remote') {
-    if (isTranslatorMode) setStatus(isManualTranslating ? '🎤 ...' : uiT('ready'));
+    if (isTranslatorMode) setStatus(isManualTranslating ? '🎤 ⚡' : uiT('ready'));
     else setStatus(uiT('ready'));
   } else {
-    setStatus(uiT('ready'));
+    const anyLocalActive = !!(localContinuousSessions.A || localContinuousSessions.B);
+    setStatus(anyLocalActive ? '🎤 ⚡' : uiT('ready'));
   }
 }
 function setBusy(busy) { isSending = busy; sendBtn.disabled = busy || isCompressing; }
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c])); }
 
 function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
@@ -754,7 +764,7 @@ function addMsg(text, className, lang, imageBase64 = null) {
   if (text) {
     div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
     div.addEventListener('click', () => {
-      if (isSending || appMode === 'remote') return;
+      if (appMode === 'remote') return;
       if (div.classList.contains('playing')) {
         stopAudio();
         div.classList.remove('playing');
@@ -780,6 +790,10 @@ function fetchWithTimeout(url, options, timeoutMs) {
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 function langNameFor(code) { return { 'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German', 'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian', 'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian' }[code] || 'English'; }
+function transcribeHintFor(code) {
+  if (code === 'ar') return 'Arabic including Tunisian dialect (الدارجة التونسية) and MSA';
+  return langNameFor(code);
+}
 function localeFor(code) { return { 'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE', 'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU', 'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO' }[code] || 'en-US'; }
 function cleanTextForTTS(text) {
   if (!text) return "";
@@ -855,8 +869,9 @@ $('backToLandingBtn').addEventListener('click', () => {
 });
 
 async function cleanupAll() {
+  stopLocalContinuousMic('A');
+  stopLocalContinuousMic('B');
   if (isManualTranslating) stopManualTranslation();
-  if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
   stopAudio();
   if (appMode === 'remote') {
     shouldReconnect = false; if (wsReconnectTimer) clearTimeout(wsReconnectTimer); stopPing(); if (ws) ws.close();
@@ -892,7 +907,12 @@ langA.addEventListener('change', () => {
 avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
 clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; stopAudio(); });
-stopAudioBtn.addEventListener('click', () => { stopAudio(); if (isManualTranslating) stopManualTranslation(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
+stopAudioBtn.addEventListener('click', () => {
+  stopAudio();
+  stopLocalContinuousMic('A');
+  stopLocalContinuousMic('B');
+  if (isManualTranslating) stopManualTranslation();
+});
 
 toggleCamBtn.addEventListener('click', () => {
   isCameraOn = !isCameraOn;
@@ -958,112 +978,210 @@ async function startVideoCall(isCaller = false, enableVideo = true) {
   }
 }
 
-async function toggleLocalMic(speaker) {
-  if (isLocalProcessing) return;
-  unlockAudio();
+// بناء خط صوتي مضخم للمسافات البعيدة مع إبقاء الميكروفون نشطاً طوال الوقت
+async function createFarFieldAudioPipeline() {
+  const rawStream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      channelCount: 1,
+      sampleRate: 48000
+    }
+  });
+  const rawTrack = rawStream.getAudioTracks()[0];
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch (e) {} }
 
-  if (localRecorder && localRecorder.state === 'recording') {
-    localRecorder.stop();
-    micA.classList.remove('recording'); micB.classList.remove('recording');
-    return;
-  }
-  if (localRecorder) { try { localRecorder.stop(); } catch (e) {} }
+  const source = audioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
+  const hpFilter = audioCtx.createBiquadFilter();
+  hpFilter.type = 'highpass';
+  hpFilter.frequency.value = 75;
 
-  const lang = speaker === 'A' ? langA.value : langB.value;
-  const targetLang = speaker === 'A' ? langB.value : langA.value;
-  const btn = speaker === 'A' ? micA : micB;
+  const gainNode = audioCtx.createGain();
+  gainNode.gain.value = FAR_FIELD_GAIN;
+
+  const compressor = audioCtx.createDynamicsCompressor();
+  compressor.threshold.value = -28;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 6;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.12;
+
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+
+  const destination = audioCtx.createMediaStreamDestination();
+  source.connect(hpFilter);
+  hpFilter.connect(gainNode);
+  gainNode.connect(compressor);
+  compressor.connect(analyser);
+  analyser.connect(destination);
+
+  return {
+    rawTrack,
+    audioCtx,
+    analyser,
+    amplifiedTrack: destination.stream.getAudioTracks()[0],
+    stopAll() {
+      try { rawTrack.stop(); } catch (e) {}
+      try { if (audioCtx.state !== 'closed') audioCtx.close(); } catch (e) {}
+    }
+  };
+}
+
+// إرسال دفعة صوتية للترجمة الفورية دون إيقاف الميكروفون
+async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, targetLang, onTranscript) {
+  const formData = new FormData();
+  formData.append('file', blob, 'audio.webm');
+  formData.append('language', sourceLang);
+  formData.append('dialect_hint', sourceLang === 'ar' ? 'tunisia_and_arab_dialects' : sourceLang);
+  formData.append('target_lang', targetLang);
+  formData.append('duration_ms', String(durationMs));
 
   try {
-    localStreamMic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
-    });
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = audioCtx.createMediaStreamSource(localStreamMic);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    source.connect(analyser);
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0, silenceStart = Date.now(), noiseFloor = 0, calibrationCount = 0;
+    const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    if (!res.ok) return;
+    const data = await res.json();
+    const orig = (data.original || '').trim();
+    if (orig && orig.length > 1) {
+      await onTranscript(orig, (data.translated || '').trim());
+    }
+  } catch (e) {}
+}
 
-    const calibrationInterval = setInterval(() => {
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
-        noiseFloor += Math.sqrt(sum / rmsBuffer.length);
-        calibrationCount++;
-        if (calibrationCount >= 10) { noiseFloor = Math.min(noiseFloor / calibrationCount, 0.05); clearInterval(calibrationInterval); }
-      } catch (e) {}
-    }, 100);
+// بدء تسجيل مستمر يقص كل ~5 كلمات أو صمت قصير ويبعث للترجمة فوراً دون توقف الميكروفون
+function attachContinuousChunkLoop(session, onBatchReady) {
+  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  const rmsBuffer = new Float32Array(session.pipeline.analyser.fftSize);
 
-    const intervalId = setInterval(() => {
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
-        const rms = Math.sqrt(sum / rmsBuffer.length);
-        if (rms > rmsMax) rmsMax = rms;
-        const threshold = Math.max(0.02, noiseFloor + 0.015);
-        if (rms > threshold) silenceStart = Date.now();
-        else if (Date.now() - silenceStart > LONG_RECORD_SILENCE_MS && localRecorder && localRecorder.state === 'recording') {
-          localRecorder.stop();
-        }
-      } catch (e) {}
-    }, 100);
+  const openNextRecorder = () => {
+    if (!session.active) return;
+    let chunks = [];
+    let chunkPeak = 0;
+    let chunkStart = Date.now();
+    let lastVoiceAt = Date.now();
+    let flushed = false;
 
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    localRecorder = new MediaRecorder(localStreamMic, { mimeType });
-    localChunks = [];
-    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
+    const rec = new MediaRecorder(new MediaStream([session.pipeline.amplifiedTrack]), { mimeType });
+    session.currentRecorder = rec;
 
-    localRecorder.onstop = async () => {
-      clearInterval(intervalId); clearInterval(calibrationInterval);
-      if (localStreamMic) localStreamMic.getTracks().forEach(t => t.stop());
-      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch (e) {}
-
-      const durationMs = Date.now() - localStartTime;
-      if (durationMs < 800 || rmsMax < 0.005) {
-        isLocalProcessing = false; unlockMics();
-        return;
+    const flushCurrentChunk = () => {
+      if (flushed) return;
+      flushed = true;
+      clearInterval(watchTimer);
+      if (rec.state === 'recording') {
+        try { rec.stop(); } catch (e) {}
       }
-
-      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
-      const formData = new FormData();
-      formData.append('file', blob, 'audio.webm');
-      formData.append('target_lang', targetLang);
-      formData.append('language', lang);
-      formData.append('duration_ms', String(durationMs));
-
-      try {
-        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            addMsg(data.original, speaker === 'A' ? 'user-a' : 'user-b', lang);
-            if (isTranslatorMode) {
-              if (data.translated) { addMsg(`↳ ${data.translated}`, 'bot', targetLang); speak(data.translated, targetLang); }
-            } else {
-              ask(data.original, lang, targetLang, speaker);
-            }
-          }
-        }
-      } catch (e) {}
-
-      isLocalProcessing = false; unlockMics();
+      if (session.active) {
+        setTimeout(() => { if (session.active) openNextRecorder(); }, 60);
+      }
     };
 
-    localRecorder.start(1000);
-    localStartTime = Date.now();
-    btn.classList.add('recording');
-    micA.disabled = speaker !== 'A'; micB.disabled = speaker !== 'B';
-    setStatus('🎤 ...');
-  } catch (e) {
-    isLocalProcessing = false; unlockMics();
-  }
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    rec.onstop = () => {
+      const dur = Date.now() - chunkStart;
+      if (chunks.length > 0 && dur >= 550 && chunkPeak >= FAR_FIELD_MIN_PEAK) {
+        const blob = new Blob(chunks, { type: mimeType });
+        onBatchReady(blob, mimeType, dur);
+      }
+    };
+
+    const watchTimer = setInterval(() => {
+      if (!session.active || flushed) {
+        clearInterval(watchTimer);
+        return;
+      }
+      try {
+        session.pipeline.analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0;
+        for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        const rms = Math.sqrt(sum / rmsBuffer.length);
+        if (rms > chunkPeak) chunkPeak = rms;
+        if (rms > FAR_FIELD_RMS_THRESHOLD) {
+          lastVoiceAt = Date.now();
+        }
+        const elapsed = Date.now() - chunkStart;
+        const silenceGap = Date.now() - lastVoiceAt;
+        const hasSpeech = chunkPeak >= FAR_FIELD_RMS_THRESHOLD;
+
+        // يرسل فوراً بعد ~5 كلمات، أو عند توقف قصير بعد الكلام، أو عند بلوغ الحد الأقصى للدفعة
+        if ((hasSpeech && elapsed >= FAST_WORD_FLUSH_MS) ||
+            (hasSpeech && silenceGap >= FAST_SILENCE_FLUSH_MS && elapsed >= 700) ||
+            elapsed >= MAX_STREAM_CHUNK_MS) {
+          flushCurrentChunk();
+        }
+      } catch (e) {}
+    }, 90);
+
+    session.stopWatch = () => {
+      flushed = true;
+      clearInterval(watchTimer);
+      if (rec.state === 'recording') {
+        try { rec.stop(); } catch (e) {}
+      }
+    };
+
+    rec.start(400);
+  };
+
+  openNextRecorder();
 }
-function unlockMics() {
-  micA.disabled = false; micB.disabled = false;
-  micA.classList.remove('recording'); micB.classList.remove('recording');
+
+function stopLocalContinuousMic(speaker) {
+  const sess = localContinuousSessions[speaker];
+  if (!sess) return;
+  sess.active = false;
+  if (sess.stopWatch) { try { sess.stopWatch(); } catch (e) {} }
+  if (sess.pipeline) { try { sess.pipeline.stopAll(); } catch (e) {} }
+  localContinuousSessions[speaker] = null;
+  const btn = speaker === 'A' ? micA : micB;
+  if (btn) btn.classList.remove('recording');
   resetStatus();
 }
+
+async function toggleLocalMic(speaker) {
+  unlockAudio();
+  if (localContinuousSessions[speaker]) {
+    stopLocalContinuousMic(speaker);
+    return;
+  }
+
+  const btn = speaker === 'A' ? micA : micB;
+  try {
+    const pipeline = await createFarFieldAudioPipeline();
+    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
+    localContinuousSessions[speaker] = session;
+    btn.classList.add('recording');
+    resetStatus();
+
+    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
+      if (!session.active) return;
+      const srcLang = speaker === 'A' ? langA.value : langB.value;
+      const dstLang = speaker === 'A' ? langB.value : langA.value;
+      await dispatchFastAudioBatch(blob, mimeType, dur, srcLang, dstLang, async (orig, translated) => {
+        if (!session.active) return;
+        addMsg(orig, speaker === 'A' ? 'user-a' : 'user-b', srcLang);
+        if (isTranslatorMode) {
+          if (translated) {
+            addMsg(`↳ ${translated}`, 'bot', dstLang);
+            speak(translated, dstLang);
+          } else {
+            ask(orig, srcLang, dstLang, speaker);
+          }
+        } else {
+          ask(orig, srcLang, dstLang, speaker);
+        }
+      });
+    });
+  } catch (e) {
+    stopLocalContinuousMic(speaker);
+  }
+}
+
 micA.addEventListener('click', () => toggleLocalMic('A'));
 micB.addEventListener('click', () => toggleLocalMic('B'));
 
@@ -1084,99 +1202,36 @@ floatingMicBtn.addEventListener('click', toggleRemoteMic);
 async function startManualTranslation() {
   if (isManualTranslating) return;
   try {
-    const transStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
-    });
-    const rawTrack = transStream.getAudioTracks()[0];
-    translationAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = translationAudioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
-    const hp = translationAudioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
-    const analyser = translationAudioCtx.createAnalyser(); analyser.fftSize = 512;
-    const destination = translationAudioCtx.createMediaStreamDestination();
-    source.connect(hp); hp.connect(analyser); analyser.connect(destination);
-
-    const filteredTrack = destination.stream.getAudioTracks()[0];
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0, silenceStart = Date.now(), chunkStartTime = Date.now(), noiseFloor = 0, calibrationCount = 0;
-
-    const calibrationInterval = setInterval(() => {
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
-        noiseFloor += Math.sqrt(sum / rmsBuffer.length);
-        calibrationCount++;
-        if (calibrationCount >= 10) { noiseFloor = Math.min(noiseFloor / calibrationCount, 0.05); clearInterval(calibrationInterval); }
-      } catch (e) {}
-    }, 100);
-
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    const startNewChunk = () => {
-      let chunks = [];
-      audioRecorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
-      audioRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-      audioRecorder.onstop = async () => {
-        const durationMs = Date.now() - chunkStartTime;
-        if (chunks.length === 0 || durationMs < 800 || rmsMax < 0.005) return;
-        const blob = new Blob(chunks, { type: mimeType });
-        const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', myLang);
-        formData.append('language', myLang);
-        formData.append('duration_ms', String(durationMs));
-        try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              addMsg(data.original, 'user-a', myLang);
-              sendRemoteMessage(data.original);
-            }
-          }
-        } catch (e) {}
-      };
-      audioRecorder.start(1000);
-      chunkStartTime = Date.now(); rmsMax = 0; silenceStart = Date.now();
-    };
-    startNewChunk();
-
-    const vadInterval = setInterval(() => {
-      if (!isManualTranslating) return;
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
-        const rms = Math.sqrt(sum / rmsBuffer.length);
-        const threshold = Math.max(0.02, noiseFloor + 0.015);
-        if (rms > threshold) { if (rms > rmsMax) rmsMax = rms; silenceStart = Date.now(); }
-        else if (Date.now() - silenceStart > LONG_RECORD_SILENCE_MS && audioRecorder && audioRecorder.state === 'recording') {
-          audioRecorder.stop();
-          setTimeout(() => { if (isManualTranslating) startNewChunk(); }, 200);
-        }
-        if (Date.now() - chunkStartTime > LONG_RECORD_CHUNK_MS && audioRecorder && audioRecorder.state === 'recording') {
-          audioRecorder.stop();
-          setTimeout(() => { if (isManualTranslating) startNewChunk(); }, 200);
-        }
-      } catch (e) {}
-    }, 200);
-
+    const pipeline = await createFarFieldAudioPipeline();
+    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
+    remoteStreamEngine = session;
     isManualTranslating = true;
     updateTranslatorUI();
-    setStatus('🎤 ...');
-    window._vadInterval = vadInterval;
-    window._rawTrack = rawTrack;
-    window._calibrationInterval = calibrationInterval;
-  } catch (e) {}
+    resetStatus();
+
+    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
+      if (!session.active || !isManualTranslating) return;
+      await dispatchFastAudioBatch(blob, mimeType, dur, myLang, myLang, async (orig) => {
+        if (!session.active || !isManualTranslating) return;
+        addMsg(orig, 'user-a', myLang);
+        sendRemoteMessage(orig);
+      });
+    });
+  } catch (e) {
+    stopManualTranslation();
+  }
 }
 
 function stopManualTranslation() {
-  if (!isManualTranslating) return;
   isManualTranslating = false;
-  if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
-  if (window._calibrationInterval) { clearInterval(window._calibrationInterval); window._calibrationInterval = null; }
-  if (window._rawTrack) { try { window._rawTrack.stop(); } catch (e) {} window._rawTrack = null; }
-  if (audioRecorder && audioRecorder.state === 'recording') audioRecorder.stop();
-  try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') translationAudioCtx.close(); } catch (e) {}
-  translationAudioCtx = null;
+  if (remoteStreamEngine) {
+    remoteStreamEngine.active = false;
+    if (remoteStreamEngine.stopWatch) { try { remoteStreamEngine.stopWatch(); } catch (e) {} }
+    if (remoteStreamEngine.pipeline) { try { remoteStreamEngine.pipeline.stopAll(); } catch (e) {} }
+    remoteStreamEngine = null;
+  }
   updateTranslatorUI();
+  resetStatus();
 }
 
 sendBtn.addEventListener('click', () => {
@@ -1194,9 +1249,9 @@ function buildSystemPrompt(targetLang, sourceLang, isImage = false) {
     return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]`;
   }
   if (isTranslatorMode) {
-    return `You are an expert expressive translator specializing in Arabic dialects and conversational language. Translate the following text from ${langNameFor(sourceLang)} to ${langNameFor(targetLang)}. Preserve the tone, emotion, and conversational style. Add proper punctuation and formatting to make the text natural and readable. Output ONLY the translated text.`;
+    return `You are a fast, accurate translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Output ONLY the translated text.`;
   }
-  return `You are Chat-Core, a helpful assistant with deep knowledge of Arabic dialects and expressive language. You must reply ONLY in ${langNameFor(targetLang)}. Use natural, conversational tone with proper punctuation and formatting. Never use any other language.`;
+  return `You are Chat-Core, a helpful assistant. Understand user input even in Tunisian or regional Arabic dialects, and reply clearly in standard ${langNameFor(targetLang)} rather than forcing dialect speech. Never use any other language.`;
 }
 
 async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
@@ -1265,7 +1320,7 @@ videoUpload.addEventListener('change', async (e) => {
   if (file.size > 100 * 1024 * 1024) return;
   const targetLang = langB.value;
   setBusy(true);
-  const formData = new FormData(); formData.append('file', file); formData.append('target_lang', targetLang); formData.append('language', langA.value); formData.append('duration_ms', '10000');
+  const formData = new FormData(); formData.append('file', file); formData.append('target_lang', targetLang); formData.append('language', langA.value); formData.append('dialect_hint', langA.value === 'ar' ? 'tunisia_and_arab_dialects' : langA.value); formData.append('duration_ms', '10000');
   try {
     const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, 300000);
     if (res.ok) {
@@ -1333,7 +1388,7 @@ const frT = k => (FR_TEXT[currentAuthLang] || FR_TEXT.ar)[k];
 let friendsReady = false, friendsInitPromise = null, friendsUnsubs = [], myFriendCode = null;
 let friendsCache = [], requestsCache = [];
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
-let chTranslateEnabled = true, chRecorder = null, chStream = null, chChunks = [];
+let chTranslateEnabled = true, chStreamSession = null, chMicActive = false;
 
 const frMsgEl = $('frMsg');
 function setFrMsg(t) { frMsgEl.textContent = t || ''; }
@@ -1477,7 +1532,20 @@ function initFriends() {
   return friendsInitPromise;
 }
 
+function stopChatContinuousMic() {
+  chMicActive = false;
+  if (chStreamSession) {
+    chStreamSession.active = false;
+    if (chStreamSession.stopWatch) { try { chStreamSession.stopWatch(); } catch (e) {} }
+    if (chStreamSession.pipeline) { try { chStreamSession.pipeline.stopAll(); } catch (e) {} }
+    chStreamSession = null;
+  }
+  if ($('chMicBtn')) $('chMicBtn').classList.remove('recording');
+  if ($('chStatus')) $('chStatus').textContent = '';
+}
+
 function teardownFriends() {
+  stopChatContinuousMic();
   friendsUnsubs.forEach(u => { try { u(); } catch (e) {} });
   friendsUnsubs = []; friendsReady = false; friendsInitPromise = null; myFriendCode = null;
   if (outgoingCallUnsub) { try { outgoingCallUnsub(); } catch (e) {} outgoingCallUnsub = null; }
@@ -1805,6 +1873,9 @@ async function connectRemote(roomCode, participantName, lang, isCaller, withVide
   setModeUI('remote');
   setStatus('...');
   connectWS(currentRoomCode);
+  if (isTranslatorMode) {
+    startManualTranslation();
+  }
 }
 
 // ===== 1-to-1 Messenger Chat =====
@@ -1823,6 +1894,7 @@ $('chTransToggle').addEventListener('click', () => {
 
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
+  stopChatContinuousMic();
   chatOpenWith = friend; chatMsgsCache = [];
   $('chName').textContent = friend.name || '?';
   $('chLang').value = myLang || 'ar';
@@ -1876,7 +1948,7 @@ async function sendChatMessage(overrideText = null) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: 'Translate from ' + langNameFor(myLang) + ' to ' + langNameFor(targetLang) + '. Output ONLY the translation.' },
+            { role: 'system', content: 'Translate from ' + transcribeHintFor(myLang) + ' to clear, natural ' + langNameFor(targetLang) + ' without forcing dialect back in spoken output. Output ONLY the translation.' },
             { role: 'user', content: text }
           ],
           is_translation: true
@@ -1898,49 +1970,32 @@ async function sendChatMessage(overrideText = null) {
       lastMessage: text, lastAt: now,
       ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
     }, { merge: true });
-    $('chStatus').textContent = '';
+    if ($('chStatus').textContent === '...') $('chStatus').textContent = '';
   } catch (e) { $('chStatus').textContent = '⚠️ ' + (e.message || ''); }
 }
 
 $('chMicBtn').addEventListener('click', async () => {
-  if (chRecorder && chRecorder.state === 'recording') {
-    chRecorder.stop();
-    $('chMicBtn').classList.remove('recording');
+  if (chMicActive) {
+    stopChatContinuousMic();
     return;
   }
   try {
-    chStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    chRecorder = new MediaRecorder(chStream, { mimeType });
-    chChunks = [];
-    const startTs = Date.now();
-    chRecorder.ondataavailable = e => { if (e.data.size > 0) chChunks.push(e.data); };
-    chRecorder.onstop = async () => {
-      if (chStream) chStream.getTracks().forEach(t => t.stop());
-      const dur = Date.now() - startTs;
-      if (dur < 700 || !chChunks.length) return;
-      $('chStatus').textContent = '...';
-      const fd = new FormData();
-      fd.append('file', new Blob(chChunks, { type: mimeType }), 'audio.webm');
-      fd.append('language', myLang);
-      fd.append('target_lang', myLang);
-      fd.append('duration_ms', String(dur));
-      try {
-        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: fd });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            await sendChatMessage(data.original);
-            return;
-          }
-        }
-      } catch (e) {}
-      $('chStatus').textContent = '';
-    };
-    chRecorder.start(500);
+    const pipeline = await createFarFieldAudioPipeline();
+    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
+    chStreamSession = session;
+    chMicActive = true;
     $('chMicBtn').classList.add('recording');
-    $('chStatus').textContent = '🎤 ...';
+    $('chStatus').textContent = '🎤 ⚡';
+
+    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
+      if (!session.active || !chMicActive) return;
+      await dispatchFastAudioBatch(blob, mimeType, dur, myLang, $('chLang').value || myLang, async (orig) => {
+        if (!session.active || !chMicActive) return;
+        await sendChatMessage(orig);
+      });
+    });
   } catch (e) {
+    stopChatContinuousMic();
     $('chStatus').textContent = '⚠️';
   }
 });
@@ -1949,6 +2004,7 @@ $('chVoiceCallBtn').addEventListener('click', () => { if (chatOpenWith) callFrie
 $('chVideoCallBtn').addEventListener('click', () => { if (chatOpenWith) callFriend(chatOpenWith, true); });
 
 if ($('chBack')) $('chBack').addEventListener('click', () => {
+  stopChatContinuousMic();
   $('chatOverlay').style.display = 'none';
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
   chatOpenWith = null;
