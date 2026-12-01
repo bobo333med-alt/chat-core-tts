@@ -702,12 +702,12 @@ const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://',
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '_' + Math.random().toString(36).slice(2));
 
-// إعدادات متوازنة: ~5 كلمات، التقاط في حدود ~0.5 متر دون هلوسة الأصوات البعيدة، مع بقاء الميكروفون مستمراً
-const FAST_WORD_FLUSH_MS = 3200;      // يجمع نحو 5 كلمات طبيعية قبل الإرسال
-const FAST_SILENCE_FLUSH_MS = 850;    // مهلة صمت قصيرة بعد انتهاء المتكلم لإرسال ما قاله
-const MIN_SPEECH_MS_FOR_BATCH = 1400; // يتجنب إرسال كلمة واحدة عابرة أو ضجيج خاطف
-const MAX_STREAM_CHUNK_MS = 4500;     // حد أقصى للدفعة المستمرة
-const FAR_FIELD_GAIN = 1.15;          // مضبوط لالتقاط الصوت في حدود ~0.5 متر دون تضخيم الضوضاء البعيدة
+// رفع التجميع ليستوعب حتى ~20 كلمة في نطاق ~0.5 متر مع الاستفادة من سياق الحديث لتصحيح الكلمات المتشابهة
+const FAST_WORD_FLUSH_MS = 12000;     // يجمع حتى نحو 20 كلمة عند استمرار الكلام الطبيعي
+const FAST_SILENCE_FLUSH_MS = 1400;   // مهلة صمت كافية بعد الجملة لعدم قطع الكلام في منتصفه
+const MIN_SPEECH_MS_FOR_BATCH = 1400; // حد أدنى لتجنب الضجيج الخاطف والكلمات العابرة الفردية
+const MAX_STREAM_CHUNK_MS = 15000;    // حد أقصى للدفعة المستمرة (~20 كلمة)
+const FAR_FIELD_GAIN = 1.15;          // نطاق التقاط عملي في حدود ~0.5 متر تقريباً
 const FAR_FIELD_RMS_THRESHOLD = 0.018;
 const FAR_FIELD_MIN_PEAK = 0.012;
 
@@ -744,6 +744,20 @@ let isManualTranslating = false;
 let remoteStreamEngine = null;
 let myIsCaller = false, _rtcInitiated = false;
 let currentIncomingCall = null, outgoingCallDocId = null, outgoingCallUnsub = null, ringtoneAudio = null;
+let recentConversationContext = [];
+
+function pushConversationContext(role, text) {
+  const clean = (text || '').trim();
+  if (!clean) return;
+  recentConversationContext.push(`${role}: ${clean.slice(0, 240)}`);
+  if (recentConversationContext.length > 8) {
+    recentConversationContext = recentConversationContext.slice(-8);
+  }
+}
+
+function getConversationContextString() {
+  return recentConversationContext.join('\n');
+}
 
 const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
 function showAppUI() {
@@ -994,7 +1008,7 @@ if (langA) langA.addEventListener('change', () => {
 
 if (avatarWrap) avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 if (closeFullscreen) closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
-if (clearBtn) clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; stopAudio(); });
+if (clearBtn) clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; recentConversationContext = []; stopAudio(); });
 
 if (toggleCamBtn) toggleCamBtn.addEventListener('click', () => {
   isCameraOn = !isCameraOn;
@@ -1119,6 +1133,51 @@ function isLikelyHallucinationOrNoise(text) {
   return false;
 }
 
+// تصحيح سياقي للكلمات المتشابهة صوتياً بناءً على سياق الحديث السابق دون اختراع أو هلوسة
+async function refineTranscriptWithContext(rawTranscript, sourceLang, targetLang, translateMode) {
+  const ctxText = getConversationContextString();
+  const systemPrompt = translateMode
+    ? `You are a context-aware speech transcriber and translator.
+Use the recent conversation context ONLY to disambiguate homophones, dialectal words, or misheard words in ${transcribeHintFor(sourceLang)} so the spoken phrase fits the ongoing topic naturally without inventing or hallucinating words that were not spoken.
+Then translate the corrected source phrase into clear, natural ${langNameFor(targetLang)} (never forcing dialect back in spoken output).
+Return JSON ONLY with keys "corrected" and "translated".`
+    : `You are a context-aware speech transcriber.
+Use the recent conversation context ONLY to fix homophones, dialectal words, or misheard words in ${transcribeHintFor(sourceLang)} so the phrase matches the ongoing conversation naturally without inventing words that were not spoken.
+Return JSON ONLY with key "corrected".`;
+
+  const userPayload = ctxText
+    ? `Recent conversation context:\n${ctxText}\n\nRaw speech transcript:\n${rawTranscript}`
+    : `Raw speech transcript:\n${rawTranscript}`;
+
+  try {
+    const res = await fetchWithTimeout(SERVER_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPayload }
+        ],
+        is_translation: !!translateMode,
+        session_id: SESSION_ID
+      })
+    }, 20000);
+    if (!res.ok) return { corrected: rawTranscript, translated: '' };
+    const data = await res.json();
+    const reply = (data.reply || '').trim();
+    const jsonMatch = reply.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      const corrected = (parsed.corrected || '').trim() || rawTranscript;
+      const translated = (parsed.translated || '').trim();
+      return { corrected, translated };
+    }
+    return { corrected: rawTranscript, translated: translateMode ? reply : '' };
+  } catch (e) {
+    return { corrected: rawTranscript, translated: '' };
+  }
+}
+
 async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, targetLang, onTranscript) {
   const formData = new FormData();
   formData.append('file', blob, 'audio.webm');
@@ -1126,15 +1185,23 @@ async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, ta
   formData.append('dialect_hint', sourceLang === 'ar' ? 'tunisia_and_arab_dialects' : sourceLang);
   formData.append('target_lang', targetLang);
   formData.append('duration_ms', String(durationMs));
+  const ctxText = getConversationContextString();
+  if (ctxText) formData.append('context', ctxText);
 
   try {
     const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
     if (!res.ok) return;
     const data = await res.json();
-    const orig = (data.original || '').trim();
-    if (!isLikelyHallucinationOrNoise(orig)) {
-      await onTranscript(orig, (data.translated || '').trim());
-    }
+    const rawOrig = (data.original || '').trim();
+    if (isLikelyHallucinationOrNoise(rawOrig)) return;
+
+    const refined = await refineTranscriptWithContext(rawOrig, sourceLang, targetLang, isTranslatorMode);
+    const finalOrig = (refined.corrected || rawOrig).trim();
+    if (isLikelyHallucinationOrNoise(finalOrig)) return;
+
+    const finalTranslated = (refined.translated || (data.translated || '')).trim();
+    pushConversationContext(sourceLang, finalOrig);
+    await onTranscript(finalOrig, finalTranslated);
   } catch (e) {}
 }
 
@@ -1197,7 +1264,7 @@ function attachContinuousChunkLoop(session, onBatchReady) {
         const silenceGap = Date.now() - lastVoiceAt;
         const hasEnoughSpeech = voicedMs >= MIN_SPEECH_MS_FOR_BATCH;
 
-        // يرسل نحو 5 كلمات أو عند توقف قصير بعد جملة كافية لتجنب الكلمة الواحدة والهلوسة
+        // يجمع حتى نحو 20 كلمة عند استمرار الحديث أو يرسل عند وقفة صمت بعد كلام كافٍ
         if ((hasEnoughSpeech && elapsed >= FAST_WORD_FLUSH_MS) ||
             (hasEnoughSpeech && silenceGap >= FAST_SILENCE_FLUSH_MS) ||
             elapsed >= MAX_STREAM_CHUNK_MS) {
@@ -1256,6 +1323,7 @@ async function toggleLocalMic(speaker) {
         addMsg(orig, speaker === 'A' ? 'user-a' : 'user-b', srcLang);
         if (isTranslatorMode) {
           if (translated) {
+            pushConversationContext(dstLang, translated);
             addMsg(`↳ ${translated}`, 'bot', dstLang);
             speak(translated, dstLang);
           } else {
@@ -1326,21 +1394,23 @@ function stopManualTranslation() {
 if (sendBtn) sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
   if (appMode === 'remote') {
-    if (t) { addMsg(t, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; }
+    if (t) { pushConversationContext(myLang, t); addMsg(t, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; }
   } else {
-    if (t || attachedImageBase64) { addMsg(t, 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
+    if (t || attachedImageBase64) { if (t) pushConversationContext(langA.value, t); addMsg(t, 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
   }
 });
 if (inputEl) inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
 function buildSystemPrompt(targetLang, sourceLang, isImage = false) {
+  const ctxText = getConversationContextString();
+  const ctxBlock = ctxText ? `\nRecent conversation context (use to disambiguate words without inventing content):\n${ctxText}` : '';
   if (isImage) {
-    return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]`;
+    return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]${ctxBlock}`;
   }
   if (isTranslatorMode) {
-    return `You are a fast, accurate translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Never invent words or hallucinate when input is brief or unclear. Output ONLY the translated text.`;
+    return `You are a fast, context-aware translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, resolve homophones or dialect words naturally using the conversation context without inventing words or hallucinating, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Output ONLY the translated text.${ctxBlock}`;
   }
-  return `You are Chat-Core, a helpful assistant. Understand user input even in Tunisian or regional Arabic dialects, and reply clearly in standard ${langNameFor(targetLang)} rather than forcing dialect speech. Never use any other language.`;
+  return `You are Chat-Core, a helpful assistant. Understand user input even in Tunisian or regional Arabic dialects, and reply clearly in standard ${langNameFor(targetLang)} rather than forcing dialect speech. Never use any other language.${ctxBlock}`;
 }
 
 async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
@@ -1370,10 +1440,13 @@ async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
     let replyText = (data.reply || '').trim();
     if (isImage && replyText.includes('|||')) {
       const parts = replyText.split('|||');
+      pushConversationContext(sourceLang, parts[0].trim());
+      pushConversationContext(targetLang, parts[1].trim());
       addMsg(parts[0].trim(), speaker === 'A' ? 'user-a' : 'user-b', sourceLang, attachedImageBase64);
       addMsg(`↳ ${parts[1].trim()}`, 'bot', targetLang);
       speak(parts[1].trim(), targetLang);
     } else {
+      pushConversationContext(targetLang || sourceLang, replyText);
       addMsg(replyText, isTranslatorMode ? (speaker === 'A' ? 'user-b' : 'user-a') : 'user-b', targetLang || 'AUTO', isImage ? attachedImageBase64 : null);
       resetStatus();
       speak(replyText, targetLang || langA.value);
@@ -1414,8 +1487,8 @@ if (videoUpload) videoUpload.addEventListener('change', async (e) => {
     const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, 300000);
     if (res.ok) {
       const data = await res.json();
-      if (data.original) addMsg(data.original, 'user-b', 'AUTO');
-      if (data.translated && data.translated !== data.original) addMsg(data.translated, 'bot', targetLang);
+      if (data.original) { pushConversationContext(langA.value, data.original); addMsg(data.original, 'user-b', 'AUTO'); }
+      if (data.translated && data.translated !== data.original) { pushConversationContext(targetLang, data.translated); addMsg(data.translated, 'bot', targetLang); }
     }
   } catch (err) { addMsg('⚠️ ' + err.message, 'bot'); } finally { setBusy(false); e.target.value = ''; resetStatus(); }
 });
@@ -1940,8 +2013,10 @@ async function handleWSMessage(msg) {
   }
   if (type === 'translated') {
     if (msg.is_mine) return;
+    if (msg.original) pushConversationContext(msg.from_lang || 'peer', msg.original);
     addMsg(msg.original || '', 'user-b', msg.from_lang || 'en');
     if (isTranslatorMode && msg.translated && msg.translated !== msg.original) {
+      pushConversationContext(msg.target_lang || myLang, msg.translated);
       addMsg('↳ ' + msg.translated, 'bot', msg.target_lang || myLang);
       if (!msg.no_tts) speak(msg.translated, msg.target_lang || myLang);
     }
@@ -2012,6 +2087,7 @@ if ($('chTransToggle')) $('chTransToggle').addEventListener('click', () => {
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
   stopChatContinuousMic();
+  recentConversationContext = [];
   chatOpenWith = friend; chatMsgsCache = [];
   $('chName').textContent = friend.name || '?';
   $('chLang').value = myLang || 'ar';
@@ -2023,6 +2099,7 @@ async function openChat(friend) {
   chatUnsub = db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'asc').limit(100)
     .onSnapshot(snap => {
       chatMsgsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      recentConversationContext = chatMsgsCache.slice(-8).map(m => `${m.fromName || m.from}: ${(m.text || '').slice(0, 240)}`);
       renderChatMsgs(); $('chStatus').textContent = '';
       try { db.collection('chats').doc(chatId).set({ ['unread_' + currentUser.uid]: 0 }, { merge: true }); } catch (e) {}
     }, err => { $('chStatus').textContent = '⚠️ ' + (err.message || ''); });
@@ -2058,6 +2135,7 @@ async function sendChatMessage(overrideText = null) {
   const targetLang = $('chLang').value || 'en';
   if (overrideText === null) $('chInput').value = '';
   let translated = '';
+  const ctxText = getConversationContextString();
 
   if (chTranslateEnabled && targetLang !== myLang) {
     $('chStatus').textContent = '...';
@@ -2067,7 +2145,7 @@ async function sendChatMessage(overrideText = null) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: 'Translate from ' + transcribeHintFor(myLang) + ' to clear, natural ' + langNameFor(targetLang) + ' without forcing dialect back in spoken output. Output ONLY the translation.' },
+            { role: 'system', content: 'Translate from ' + transcribeHintFor(myLang) + ' to clear, natural ' + langNameFor(targetLang) + ' without forcing dialect back in spoken output, using the conversation context only to disambiguate meaning without inventing words. Output ONLY the translation.' + (ctxText ? '\nContext:\n' + ctxText : '') },
             { role: 'user', content: text }
           ],
           is_translation: true
@@ -2079,6 +2157,7 @@ async function sendChatMessage(overrideText = null) {
   }
 
   try {
+    pushConversationContext(myDisplayName(), text);
     const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
     const now = Date.now();
     await db.collection('chats').doc(chatId).collection('messages').add({
