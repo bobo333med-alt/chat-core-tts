@@ -85,12 +85,13 @@ body {
 .ch-topbar { width: 100%; max-width: 440px; display: flex; align-items: center; gap: 8px; background: rgba(26, 42, 108, 0.8); backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.2); border-radius: 18px; padding: 8px 10px; flex-shrink: 0; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
 #chBack { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 10px; padding: 7px 11px; cursor: pointer; font-weight: bold; }
 #chMsgs { flex: 1; width: 100%; max-width: 440px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: rgba(26, 42, 108, 0.52); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.18); border-radius: 20px; }
-.ch-bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; word-wrap: break-word; border: 1px solid rgba(255,255,255,0.12); cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+.ch-bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; word-wrap: break-word; border: 1px solid rgba(255,255,255,0.12); cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); transition: opacity 0.2s, box-shadow 0.2s; }
+.ch-bubble.playing { box-shadow: 0 0 18px rgba(0, 240, 255, 0.65); border-color: #00f0ff; }
 .ch-bubble.mine { align-self: flex-end; background: linear-gradient(135deg, rgba(99, 102, 241, 0.94), rgba(79, 70, 229, 0.94)); color: #fff; border-bottom-right-radius: 4px; }
 .ch-bubble.theirs { align-self: flex-start; background: rgba(255,255,255,0.14); color: #fff; border-bottom-left-radius: 4px; }
 .ch-input-row { display: flex; gap: 8px; width: 100%; max-width: 440px; flex-shrink: 0; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
-#chInput { flex: 1; border-radius: 22px; background: rgba(0,0,0,0.48); border: 1px solid rgba(255,255,255,0.22); color: #fff; padding: 12px 15px; font-size: 14px; outline: none; order: 0; }
-#chInput:focus { border-color: #00f0ff; }
+#chInput { flex: 1; border-radius: 24px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 12px 16px; font-size: 14px; outline: none; order: 0; }
+#chInput:focus { border-color: #00f0ff; background: rgba(0,0,0,0.45); }
 #chSend { background: linear-gradient(135deg, #4568dc, #b06ab3); border: none; color: #fff; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; font-size: 16px; box-shadow: 0 4px 15px rgba(69,104,220,0.4); flex-shrink: 0; }
 #chMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); border: none; color: #fff; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; font-size: 17px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(16,185,129,0.35); }
 #chMicBtn.recording { background: #ef4444; animation: pulse 0.8s infinite; }
@@ -135,12 +136,12 @@ body.video-maximized #floatingMicBtn { display: flex; }
 
 .chat-container { position: relative; flex: 1; display: flex; flex-direction: column; margin-bottom: 10px; min-height: 100px; }
 #chat { flex: 1; background: rgba(26, 42, 108, 0.6); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 8px 32px rgba(0,0,0,0.3); border-radius: 20px; padding: 15px; overflow-y: auto; }
-.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); user-select: none; }
+.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s, box-shadow 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); user-select: none; }
 .msg:active { opacity: 0.7; }
-.msg.playing { box-shadow: 0 0 20px rgba(0, 240, 255, 0.6); border: 1px solid #00f0ff; }
+.msg.playing { box-shadow: 0 0 20px rgba(0, 240, 255, 0.65); border: 1px solid #00f0ff; }
 .user-a { background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(79, 70, 229, 0.9)); margin-right: auto; border-bottom-right-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
 .user-b { background: linear-gradient(135deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9)); margin-left: auto; border-bottom-left-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
-.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: default; backdrop-filter: blur(5px); }
+.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: pointer; backdrop-filter: blur(5px); }
 .lang-tag { display: inline-block; font-size: 10px; padding: 2px 6px; background: rgba(255,255,255,0.15); border-radius: 6px; margin-right: 6px; opacity: 0.8; font-weight: bold; }
 #clearBtn { position: absolute; bottom: 2px; left: 10px; width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 #clearBtn svg { fill: #2d3748; width: 16px; height: 16px; }
@@ -148,20 +149,19 @@ body.video-maximized #floatingMicBtn { display: flex; }
 #imagePreview { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; }
 #cancelImageBtn { background: #dc2626; color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
 
+/* Messenger-style composer row */
 .row { display: flex; gap: 8px; align-items: center; flex-shrink: 0; position: relative; }
-input[type=text] { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.4); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(5px); }
-input[type=text]:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.1); }
+input[type=text] { flex: 1; padding: 12px 16px; border-radius: 24px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(8px); transition: 0.2s; }
+input[type=text]:focus { border-color: #00f0ff; background: rgba(0,0,0,0.45); box-shadow: 0 0 12px rgba(0,240,255,0.15); }
 button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; width: 42px; height: 42px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
 #musicBtn { background: rgba(255,255,255,0.1); color: #fff; order: 1; font-size: 18px; border: 1px solid rgba(255,255,255,0.2); }
 #mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
-#remoteMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; box-shadow: 0 4px 15px rgba(56,239,125,0.4); display: none; transition: all 0.3s ease; border: 1px solid rgba(255,255,255,0.2); }
+#remoteMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); color: #fff; order: 2; width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 4px 15px rgba(56,239,125,0.4); display: none; transition: all 0.3s ease; border: 1px solid rgba(255,255,255,0.2); }
 #remoteMicBtn.recording { background: #ef4444 !important; box-shadow: 0 0 20px rgba(239,68,68,0.8); animation: pulse 1s infinite; }
-#toggleCamBtn { background: rgba(255,255,255,0.1); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; display: none; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s ease; }
+#toggleCamBtn { background: rgba(255,255,255,0.1); color: #fff; order: 2; width: 44px; height: 44px; border-radius: 50%; display: none; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s ease; }
 #toggleCamBtn.off { background: #ef4444; }
 #sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
 #sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
-#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
-#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
 #status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
 
 .extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
@@ -365,10 +365,7 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
   <button class="btn" id="mediaBtn">+</button>
   <button class="btn" id="toggleCamBtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4zM14 13H6v-2h8v2z"/></svg></button>
   <button class="btn" id="remoteMicBtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
-  <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
-    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
-    <button id="stopAudioBtn"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
-  </div>
+  <input type="text" id="textInput" placeholder="اكتب رسالة..." />
   <button class="btn" id="sendBtn"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
 </div>
 <div id="status" class="status-text" style="display:none;">Ready</div>
@@ -705,17 +702,19 @@ const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://',
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '_' + Math.random().toString(36).slice(2));
 
-const FAST_WORD_FLUSH_MS = 1650;
-const FAST_SILENCE_FLUSH_MS = 550;
-const MAX_STREAM_CHUNK_MS = 2800;
-const FAR_FIELD_GAIN = 2.6;
-const FAR_FIELD_RMS_THRESHOLD = 0.0045;
-const FAR_FIELD_MIN_PEAK = 0.0012;
+// إعدادات متوازنة: ~5 كلمات، التقاط في حدود ~0.5 متر دون هلوسة الأصوات البعيدة، مع بقاء الميكروفون مستمراً
+const FAST_WORD_FLUSH_MS = 3200;      // يجمع نحو 5 كلمات طبيعية قبل الإرسال
+const FAST_SILENCE_FLUSH_MS = 850;    // مهلة صمت قصيرة بعد انتهاء المتكلم لإرسال ما قاله
+const MIN_SPEECH_MS_FOR_BATCH = 1400; // يتجنب إرسال كلمة واحدة عابرة أو ضجيج خاطف
+const MAX_STREAM_CHUNK_MS = 4500;     // حد أقصى للدفعة المستمرة
+const FAR_FIELD_GAIN = 1.15;          // مضبوط لالتقاط الصوت في حدود ~0.5 متر دون تضخيم الضوضاء البعيدة
+const FAR_FIELD_RMS_THRESHOLD = 0.018;
+const FAR_FIELD_MIN_PEAK = 0.012;
 
 function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} }
 wakeServer();
 
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn');
 const micA = $('micA'), micB = $('micB'), remoteMicBtn = $('remoteMicBtn'), floatingMicBtn = $('floatingMicBtn'), toggleCamBtn = $('toggleCamBtn');
 const langA = $('langA'), langB = $('langB');
 const clearBtn = $('clearBtn'), statusEl = $('status'), backBtn = $('backBtn');
@@ -734,7 +733,7 @@ if ($('btnLogout')) $('btnLogout').addEventListener('click', logoutUser);
 
 let appMode = 'none';
 let isSending = false, isCompressing = false, isTranslatorMode = true;
-let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let currentAudio = null, currentSpokenElement = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
 let ws = null, wsReconnectTimer = null, pingInterval = null, myName = 'User', myLang = 'ar', currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
 let pc = null, localStream = null, iceCandidatesQueue = [];
 let isCameraOn = true, isWebRtcMicOn = true, callWithVideo = true;
@@ -815,6 +814,20 @@ function resetStatus() {
 function setBusy(busy) { isSending = busy; if (sendBtn) sendBtn.disabled = busy || isCompressing; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+// زر قراءة/إسكات غير ظاهر: النقر على الرسالة يقرأها وإذا كانت تقرأ الآن يضغط مرة أخرى فيسكتها
+function toggleSpeakElement(el, text, lang) {
+  if (!text) return;
+  const isSamePlaying = (currentSpokenElement === el) && (isBotTalking || (currentAudio && !currentAudio.paused) || ('speechSynthesis' in window && speechSynthesis.speaking));
+  if (isSamePlaying) {
+    stopAudio();
+    return;
+  }
+  stopAudio();
+  currentSpokenElement = el;
+  if (el) el.classList.add('playing');
+  speak(text, lang);
+}
+
 function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
   div.className = 'msg ' + className;
@@ -834,15 +847,7 @@ function addMsg(text, className, lang, imageBase64 = null) {
   if (text) {
     div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
     div.addEventListener('click', () => {
-      if (appMode === 'remote') return;
-      if (div.classList.contains('playing')) {
-        stopAudio();
-        div.classList.remove('playing');
-      } else {
-        document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing'));
-        div.classList.add('playing');
-        speak(text, lang || langA.value);
-      }
+      toggleSpeakElement(div, text, lang || langA.value);
     });
   }
   chatEl.appendChild(div);
@@ -990,12 +995,6 @@ if (langA) langA.addEventListener('change', () => {
 if (avatarWrap) avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 if (closeFullscreen) closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
 if (clearBtn) clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; stopAudio(); });
-if (stopAudioBtn) stopAudioBtn.addEventListener('click', () => {
-  stopAudio();
-  stopLocalContinuousMic('A');
-  stopLocalContinuousMic('B');
-  if (isManualTranslating) stopManualTranslation();
-});
 
 if (toggleCamBtn) toggleCamBtn.addEventListener('click', () => {
   isCameraOn = !isCameraOn;
@@ -1011,7 +1010,7 @@ async function startVideoCall(isCaller = false, enableVideo = true) {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         video: enableVideo,
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1, sampleRate: 48000 }
       });
       if (enableVideo && localStream.getVideoTracks().length > 0) {
         localVideo.srcObject = localStream;
@@ -1061,12 +1060,13 @@ async function startVideoCall(isCaller = false, enableVideo = true) {
   }
 }
 
-async function createFarFieldAudioPipeline() {
+// خط صوتي مضبوط لنطاق ~0.5 متر لتقليل الضجيج والأصوات البعيدة مع إبقاء الميكروفون مستمراً
+async function createNearFieldAudioPipeline() {
   const rawStream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
-      autoGainControl: true,
+      autoGainControl: false,
       channelCount: 1,
       sampleRate: 48000
     }
@@ -1078,26 +1078,23 @@ async function createFarFieldAudioPipeline() {
   const source = audioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
   const hpFilter = audioCtx.createBiquadFilter();
   hpFilter.type = 'highpass';
-  hpFilter.frequency.value = 75;
+  hpFilter.frequency.value = 110;
+
+  const lpFilter = audioCtx.createBiquadFilter();
+  lpFilter.type = 'lowpass';
+  lpFilter.frequency.value = 3800;
 
   const gainNode = audioCtx.createGain();
   gainNode.gain.value = FAR_FIELD_GAIN;
-
-  const compressor = audioCtx.createDynamicsCompressor();
-  compressor.threshold.value = -28;
-  compressor.knee.value = 18;
-  compressor.ratio.value = 6;
-  compressor.attack.value = 0.005;
-  compressor.release.value = 0.12;
 
   const analyser = audioCtx.createAnalyser();
   analyser.fftSize = 512;
 
   const destination = audioCtx.createMediaStreamDestination();
   source.connect(hpFilter);
-  hpFilter.connect(gainNode);
-  gainNode.connect(compressor);
-  compressor.connect(analyser);
+  hpFilter.connect(lpFilter);
+  lpFilter.connect(gainNode);
+  gainNode.connect(analyser);
   analyser.connect(destination);
 
   return {
@@ -1110,6 +1107,16 @@ async function createFarFieldAudioPipeline() {
       try { if (audioCtx.state !== 'closed') audioCtx.close(); } catch (e) {}
     }
   };
+}
+
+function isLikelyHallucinationOrNoise(text) {
+  const t = (text || '').trim();
+  if (!t || t.length < 4) return true;
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return true;
+  const noisePatterns = /^(thank you|thanks for watching|subscribe|subtitles|mbc|أهلا بكم|شكرا للمشاهدة|اشترك في القناة|ترجمة|موسيقى|تصفيق)$/i;
+  if (noisePatterns.test(t)) return true;
+  return false;
 }
 
 async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, targetLang, onTranscript) {
@@ -1125,7 +1132,7 @@ async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, ta
     if (!res.ok) return;
     const data = await res.json();
     const orig = (data.original || '').trim();
-    if (orig && orig.length > 1) {
+    if (!isLikelyHallucinationOrNoise(orig)) {
       await onTranscript(orig, (data.translated || '').trim());
     }
   } catch (e) {}
@@ -1139,6 +1146,7 @@ function attachContinuousChunkLoop(session, onBatchReady) {
     if (!session.active) return;
     let chunks = [];
     let chunkPeak = 0;
+    let voicedMs = 0;
     let chunkStart = Date.now();
     let lastVoiceAt = Date.now();
     let flushed = false;
@@ -1164,7 +1172,7 @@ function attachContinuousChunkLoop(session, onBatchReady) {
 
     rec.onstop = () => {
       const dur = Date.now() - chunkStart;
-      if (chunks.length > 0 && dur >= 550 && chunkPeak >= FAR_FIELD_MIN_PEAK) {
+      if (chunks.length > 0 && voicedMs >= MIN_SPEECH_MS_FOR_BATCH && chunkPeak >= FAR_FIELD_MIN_PEAK) {
         const blob = new Blob(chunks, { type: mimeType });
         onBatchReady(blob, mimeType, dur);
       }
@@ -1181,15 +1189,17 @@ function attachContinuousChunkLoop(session, onBatchReady) {
         for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
         const rms = Math.sqrt(sum / rmsBuffer.length);
         if (rms > chunkPeak) chunkPeak = rms;
-        if (rms > FAR_FIELD_RMS_THRESHOLD) {
+        if (rms >= FAR_FIELD_RMS_THRESHOLD) {
           lastVoiceAt = Date.now();
+          voicedMs += 90;
         }
         const elapsed = Date.now() - chunkStart;
         const silenceGap = Date.now() - lastVoiceAt;
-        const hasSpeech = chunkPeak >= FAR_FIELD_RMS_THRESHOLD;
+        const hasEnoughSpeech = voicedMs >= MIN_SPEECH_MS_FOR_BATCH;
 
-        if ((hasSpeech && elapsed >= FAST_WORD_FLUSH_MS) ||
-            (hasSpeech && silenceGap >= FAST_SILENCE_FLUSH_MS && elapsed >= 700) ||
+        // يرسل نحو 5 كلمات أو عند توقف قصير بعد جملة كافية لتجنب الكلمة الواحدة والهلوسة
+        if ((hasEnoughSpeech && elapsed >= FAST_WORD_FLUSH_MS) ||
+            (hasEnoughSpeech && silenceGap >= FAST_SILENCE_FLUSH_MS) ||
             elapsed >= MAX_STREAM_CHUNK_MS) {
           flushCurrentChunk();
         }
@@ -1231,7 +1241,7 @@ async function toggleLocalMic(speaker) {
 
   const btn = speaker === 'A' ? micA : micB;
   try {
-    const pipeline = await createFarFieldAudioPipeline();
+    const pipeline = await createNearFieldAudioPipeline();
     const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
     localContinuousSessions[speaker] = session;
     if (btn) btn.classList.add('recording');
@@ -1281,7 +1291,7 @@ if (floatingMicBtn) floatingMicBtn.addEventListener('click', toggleRemoteMic);
 async function startManualTranslation() {
   if (isManualTranslating) return;
   try {
-    const pipeline = await createFarFieldAudioPipeline();
+    const pipeline = await createNearFieldAudioPipeline();
     const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
     remoteStreamEngine = session;
     isManualTranslating = true;
@@ -1328,7 +1338,7 @@ function buildSystemPrompt(targetLang, sourceLang, isImage = false) {
     return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]`;
   }
   if (isTranslatorMode) {
-    return `You are a fast, accurate translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Output ONLY the translated text.`;
+    return `You are a fast, accurate translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Never invent words or hallucinate when input is brief or unclear. Output ONLY the translated text.`;
   }
   return `You are Chat-Core, a helpful assistant. Understand user input even in Tunisian or regional Arabic dialects, and reply clearly in standard ${langNameFor(targetLang)} rather than forcing dialect speech. Never use any other language.`;
 }
@@ -1811,9 +1821,12 @@ if ($('frCopyCode')) $('frCopyCode').addEventListener('click', () => {
 
 async function speak(text, lang) {
   if (!text) return;
+  const targetEl = currentSpokenElement;
   stopAudio();
+  currentSpokenElement = targetEl;
+  if (currentSpokenElement) currentSpokenElement.classList.add('playing');
   const cleaned = cleanTextForTTS(text);
-  if (!cleaned) return;
+  if (!cleaned) { stopAudio(); return; }
   const myId = ++currentSpeechId;
   isBotTalking = true; setAvatarState(true);
 
@@ -1829,8 +1842,15 @@ async function speak(text, lang) {
       if (myId !== currentSpeechId) return;
       const blob = await res.blob(); const url = URL.createObjectURL(blob);
       currentAudio = new Audio(url);
-      currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing')); };
-      currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing')); };
+      const finishPlay = () => {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        if (myId === currentSpeechId) {
+          isBotTalking = false; setAvatarState(false); currentSpokenElement = null;
+          document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing'));
+        }
+      };
+      currentAudio.onended = finishPlay;
+      currentAudio.onerror = finishPlay;
       await currentAudio.play().catch(() => {});
       return;
     } catch (e) {
@@ -1844,18 +1864,18 @@ async function speak(text, lang) {
     try {
       const utt = new SpeechSynthesisUtterance(cleaned);
       utt.lang = localeFor(lang || 'ar');
-      utt.onend = () => { isBotTalking = false; setAvatarState(false); };
-      utt.onerror = () => { isBotTalking = false; setAvatarState(false); };
+      utt.onend = () => { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing')); };
+      utt.onerror = () => { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing')); };
       speechSynthesis.speak(utt);
-    } catch (e) { isBotTalking = false; setAvatarState(false); }
-  } else { isBotTalking = false; setAvatarState(false); }
+    } catch (e) { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; }
+  } else { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; }
 }
 function stopAudio() {
   currentSpeechId++;
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
-  isBotTalking = false; setAvatarState(false);
-  document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing'));
+  isBotTalking = false; setAvatarState(false); currentSpokenElement = null;
+  document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing'));
 }
 function setAvatarState(talking) {
   try {
@@ -2025,7 +2045,7 @@ function renderChatMsgs() {
     div.addEventListener('click', () => {
       const toSpeak = (m.translated && m.translated !== m.text) ? m.translated : m.text;
       const spLang = (m.translated && m.translated !== m.text) ? (m.targetLang || myLang) : (m.fromLang || myLang);
-      speak(toSpeak, spLang);
+      toggleSpeakElement(div, toSpeak, spLang);
     });
     box.appendChild(div);
   });
@@ -2079,7 +2099,7 @@ if ($('chMicBtn')) $('chMicBtn').addEventListener('click', async () => {
     return;
   }
   try {
-    const pipeline = await createFarFieldAudioPipeline();
+    const pipeline = await createNearFieldAudioPipeline();
     const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
     chStreamSession = session;
     chMicActive = true;
