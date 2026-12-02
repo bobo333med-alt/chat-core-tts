@@ -60,6 +60,7 @@ body {
 #btnRemote { border-color: rgba(16, 185, 129, 0.65); background: linear-gradient(90deg, rgba(16,185,129,0.28), rgba(0,240,255,0.08)); }
 #btnLogout { border-color: rgba(255, 69, 0, 0.5); background: linear-gradient(90deg, rgba(255,69,0,0.2), rgba(0,0,0,0)); margin-top: 20px; }
 
+/* Messenger Direct Hub */
 .messenger-shell { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 430px; height: 94dvh; background: linear-gradient(180deg, rgba(18, 32, 82, 0.88) 0%, rgba(9, 17, 46, 0.92) 100%); padding: 16px; border-radius: 26px; backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 14px 40px rgba(0,0,0,0.65); }
 .messenger-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.12); }
 .messenger-header h2 { margin: 0; font-size: 19px; color: #00f0ff; display: flex; align-items: center; gap: 8px; text-shadow: 0 0 12px rgba(0,240,255,0.3); }
@@ -81,21 +82,22 @@ body {
 .icon-pill-btn { border: none; border-radius: 11px; padding: 8px 10px; font-size: 13px; font-weight: bold; color: #fff; cursor: pointer; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-shadow: 0 3px 10px rgba(0,0,0,0.25); }
 .icon-pill-btn:active { transform: scale(0.92); }
 
+/* Messenger 1-to-1 Chat Overlay */
 #chatOverlay { background: radial-gradient(circle at 50% 0%, #1a2a6c 0%, #0d1b3e 60%, #050a1f 100%); justify-content: flex-start; gap: 8px; padding: 12px; }
 .ch-topbar { width: 100%; max-width: 440px; display: flex; align-items: center; gap: 8px; background: rgba(26, 42, 108, 0.8); backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.2); border-radius: 18px; padding: 8px 10px; flex-shrink: 0; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
 #chBack { background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 10px; padding: 7px 11px; cursor: pointer; font-weight: bold; }
 #chMsgs { flex: 1; width: 100%; max-width: 440px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: rgba(26, 42, 108, 0.52); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.18); border-radius: 20px; }
-.ch-bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; word-wrap: break-word; border: 1px solid rgba(255,255,255,0.12); cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); transition: opacity 0.2s, box-shadow 0.2s; }
-.ch-bubble.playing { box-shadow: 0 0 18px rgba(0, 240, 255, 0.65); border-color: #00f0ff; }
+.ch-bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; word-wrap: break-word; border: 1px solid rgba(255,255,255,0.12); cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
 .ch-bubble.mine { align-self: flex-end; background: linear-gradient(135deg, rgba(99, 102, 241, 0.94), rgba(79, 70, 229, 0.94)); color: #fff; border-bottom-right-radius: 4px; }
 .ch-bubble.theirs { align-self: flex-start; background: rgba(255,255,255,0.14); color: #fff; border-bottom-left-radius: 4px; }
 .ch-input-row { display: flex; gap: 8px; width: 100%; max-width: 440px; flex-shrink: 0; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
-#chInput { flex: 1; border-radius: 24px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 12px 16px; font-size: 14px; outline: none; order: 0; }
-#chInput:focus { border-color: #00f0ff; background: rgba(0,0,0,0.45); }
+#chInput { flex: 1; border-radius: 22px; background: rgba(0,0,0,0.48); border: 1px solid rgba(255,255,255,0.22); color: #fff; padding: 12px 15px; font-size: 14px; outline: none; order: 0; }
+#chInput:focus { border-color: #00f0ff; }
 #chSend { background: linear-gradient(135deg, #4568dc, #b06ab3); border: none; color: #fff; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; font-size: 16px; box-shadow: 0 4px 15px rgba(69,104,220,0.4); flex-shrink: 0; }
 #chMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); border: none; color: #fff; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; font-size: 17px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(16,185,129,0.35); }
 #chMicBtn.recording { background: #ef4444; animation: pulse 0.8s infinite; }
 
+/* Face-to-Face & Call Room UI */
 .top-header { display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 10px; flex-shrink: 0; position: relative; z-index: 10001; }
 .top-bar { display: flex; justify-content: space-between; align-items: center; background: rgba(26, 42, 108, 0.6); padding: 8px 15px; border-radius: 16px; width: 95%; max-width: 400px; backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
 .user-section { display: flex; align-items: center; gap: 6px; }
@@ -136,12 +138,12 @@ body.video-maximized #floatingMicBtn { display: flex; }
 
 .chat-container { position: relative; flex: 1; display: flex; flex-direction: column; margin-bottom: 10px; min-height: 100px; }
 #chat { flex: 1; background: rgba(26, 42, 108, 0.6); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 8px 32px rgba(0,0,0,0.3); border-radius: 20px; padding: 15px; overflow-y: auto; }
-.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s, box-shadow 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); user-select: none; }
+.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); user-select: none; }
 .msg:active { opacity: 0.7; }
-.msg.playing { box-shadow: 0 0 20px rgba(0, 240, 255, 0.65); border: 1px solid #00f0ff; }
+.msg.playing { box-shadow: 0 0 20px rgba(0, 240, 255, 0.6); border: 1px solid #00f0ff; }
 .user-a { background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(79, 70, 229, 0.9)); margin-right: auto; border-bottom-right-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
 .user-b { background: linear-gradient(135deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9)); margin-left: auto; border-bottom-left-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
-.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: pointer; backdrop-filter: blur(5px); }
+.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: default; backdrop-filter: blur(5px); }
 .lang-tag { display: inline-block; font-size: 10px; padding: 2px 6px; background: rgba(255,255,255,0.15); border-radius: 6px; margin-right: 6px; opacity: 0.8; font-weight: bold; }
 #clearBtn { position: absolute; bottom: 2px; left: 10px; width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 #clearBtn svg { fill: #2d3748; width: 16px; height: 16px; }
@@ -149,19 +151,20 @@ body.video-maximized #floatingMicBtn { display: flex; }
 #imagePreview { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; }
 #cancelImageBtn { background: #dc2626; color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
 
-/* Messenger-style composer row */
 .row { display: flex; gap: 8px; align-items: center; flex-shrink: 0; position: relative; }
-input[type=text] { flex: 1; padding: 12px 16px; border-radius: 24px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(8px); transition: 0.2s; }
-input[type=text]:focus { border-color: #00f0ff; background: rgba(0,0,0,0.45); box-shadow: 0 0 12px rgba(0,240,255,0.15); }
+input[type=text] { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.4); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(5px); }
+input[type=text]:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.1); }
 button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; width: 42px; height: 42px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
 #musicBtn { background: rgba(255,255,255,0.1); color: #fff; order: 1; font-size: 18px; border: 1px solid rgba(255,255,255,0.2); }
 #mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
-#remoteMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); color: #fff; order: 2; width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 4px 15px rgba(56,239,125,0.4); display: none; transition: all 0.3s ease; border: 1px solid rgba(255,255,255,0.2); }
+#remoteMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; box-shadow: 0 4px 15px rgba(56,239,125,0.4); display: none; transition: all 0.3s ease; border: 1px solid rgba(255,255,255,0.2); }
 #remoteMicBtn.recording { background: #ef4444 !important; box-shadow: 0 0 20px rgba(239,68,68,0.8); animation: pulse 1s infinite; }
-#toggleCamBtn { background: rgba(255,255,255,0.1); color: #fff; order: 2; width: 44px; height: 44px; border-radius: 50%; display: none; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s ease; }
+#toggleCamBtn { background: rgba(255,255,255,0.1); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; display: none; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s ease; }
 #toggleCamBtn.off { background: #ef4444; }
 #sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
 #sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
+#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
+#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
 #status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
 
 .extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
@@ -207,9 +210,9 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
 
 <div id="authOverlay">
   <div class="auth-lang-switch">
-    <button type="button" class="lang-btn active" data-auth-lang="ar">AR</button>
-    <button type="button" class="lang-btn" data-auth-lang="fr">FR</button>
-    <button type="button" class="lang-btn" data-auth-lang="en">EN</button>
+    <button class="lang-btn active" onclick="changeAuthLang('ar')">AR</button>
+    <button class="lang-btn" onclick="changeAuthLang('fr')">FR</button>
+    <button class="lang-btn" onclick="changeAuthLang('en')">EN</button>
   </div>
   <div class="auth-box">
     <h1>🌐 Chat-Core</h1>
@@ -217,12 +220,12 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
     <div id="authError"></div>
     <input type="email" id="authEmail" class="auth-input" placeholder="البريد الإلكتروني">
     <input type="password" id="authPassword" class="auth-input" placeholder="كلمة المرور">
-    <button type="button" id="authSubmitBtn" class="auth-btn">دخول</button>
-    <button type="button" id="authToggleBtn" class="auth-btn outline">إنشاء حساب جديد</button>
+    <button id="authSubmitBtn" class="auth-btn" onclick="handleEmailAuth()">دخول</button>
+    <button id="authToggleBtn" class="auth-btn outline" onclick="toggleAuthMode()">إنشاء حساب جديد</button>
     <div class="divider" id="authDivider">أو</div>
-    <button type="button" class="social-btn" id="btnAuthGoogle">🌐 Google</button>
-    <button type="button" class="social-btn" id="btnAuthGithub">🐙 GitHub</button>
-    <button type="button" class="social-btn" id="btnAuthTwitter">🐦 X</button>
+    <button class="social-btn" onclick="loginWithGoogle()" id="btnAuthGoogle">🌐 Google</button>
+    <button class="social-btn" onclick="loginWithGithub()" id="btnAuthGithub">🐙 GitHub</button>
+    <button class="social-btn" onclick="loginWithTwitter()" id="btnAuthTwitter">🐦 X</button>
   </div>
 </div>
 
@@ -239,6 +242,7 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
   <button class="mode-btn" id="btnLogout"><span id="btnLogoutLabel">🚪 تسجيل الخروج</span></button>
 </div>
 
+<!-- Messenger Direct Hub -->
 <div class="overlay" id="remoteJoinOverlay" style="display:none; padding:12px;">
   <div class="messenger-shell">
     <div class="messenger-header">
@@ -282,6 +286,7 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
   </div>
 </div>
 
+<!-- 1-to-1 Messenger Chat Overlay -->
 <div class="overlay" id="chatOverlay" style="display:none;">
   <div class="ch-topbar">
     <button id="chBack">←</button>
@@ -303,6 +308,7 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
   </div>
 </div>
 
+<!-- Call / Remote Live Room Bar -->
 <div id="remoteBar">
   <button id="transToggleBtnRoom" class="toggle-btn active" style="font-size: 11px; padding: 6px 12px; border-radius:8px;">🌐 ON</button>
   <div class="room-info">
@@ -365,7 +371,10 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
   <button class="btn" id="mediaBtn">+</button>
   <button class="btn" id="toggleCamBtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4zM14 13H6v-2h8v2z"/></svg></button>
   <button class="btn" id="remoteMicBtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
-  <input type="text" id="textInput" placeholder="اكتب رسالة..." />
+  <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
+    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
+    <button id="stopAudioBtn"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+  </div>
   <button class="btn" id="sendBtn"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
 </div>
 <div id="status" class="status-text" style="display:none;">Ready</div>
@@ -396,22 +405,6 @@ body.remote-mode #extraControls > * { flex: 1 1 30%; }
 <script>
 'use strict';
 
-function showAuthError(msg) {
-  const errEl = document.getElementById('authError');
-  if (errEl) errEl.textContent = msg || '';
-}
-
-window.addEventListener('error', (event) => {
-  const msg = (event && event.message) ? event.message : 'Script error';
-  showAuthError('⚠️ ' + msg);
-});
-
-window.addEventListener('unhandledrejection', (event) => {
-  const reason = event && event.reason;
-  const msg = (reason && reason.message) ? reason.message : String(reason || 'Unhandled error');
-  showAuthError('⚠️ ' + msg);
-});
-
 const firebaseConfig = {
   apiKey: "AIzaSyCCp08HOuP4vpXlvBkzjOgGAwQoeTsOKJ8",
   authDomain: "chat-core-app.firebaseapp.com",
@@ -421,19 +414,9 @@ const firebaseConfig = {
   appId: "1:216958872856:web:f03d559611b327c91b426d",
   measurementId: "G-DHB0S6TW96"
 };
-
-let auth = null, db = null;
-try {
-  if (window.firebase && !firebase.apps.length) {
-    firebase.initializeApp(firebaseConfig);
-  }
-  if (window.firebase) {
-    auth = firebase.auth();
-    db = firebase.firestore();
-  }
-} catch (e) {
-  showAuthError('⚠️ Firebase init: ' + e.message);
-}
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
 
 let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
 
@@ -538,7 +521,6 @@ const UI_LOCALE = {
     langs: [['ar','Arabic'],['fr','French'],['en','English'],['de','German'],['tr','Turkish'],['it','Italian'],['zh','Chinese'],['ru','Russian'],['es','Spanish'],['pt','Portuguese'],['nl','Dutch'],['no','Norwegian']]
   }
 };
-const $ = id => document.getElementById(id);
 const uiT = k => (UI_LOCALE[currentAuthLang] || UI_LOCALE.ar)[k];
 
 function populateLangSelect(selectEl, list, defaultVal) {
@@ -555,33 +537,31 @@ function populateLangSelect(selectEl, list, defaultVal) {
 
 function applyFullAppLanguage(lang) {
   const L = UI_LOCALE[lang] || UI_LOCALE.ar;
-  if ($('landingSubtitle')) $('landingSubtitle').textContent = L.chooseMode;
-  if ($('btnLocalLabel')) $('btnLocalLabel').textContent = L.localMode;
-  if ($('btnRemoteLabel')) $('btnRemoteLabel').textContent = L.remoteMode;
-  if ($('btnLogoutLabel')) $('btnLogoutLabel').textContent = L.logout;
-  if ($('frOnlinePill')) $('frOnlinePill').textContent = L.onlineBadge;
-  if ($('friendLabel')) $('friendLabel').textContent = L.friend;
-  if ($('youLabel')) $('youLabel').textContent = L.you;
-  if ($('uploadBtn')) $('uploadBtn').textContent = L.avatarBtn;
-  if ($('backBtn')) $('backBtn').textContent = L.backBtn;
-  if ($('textInput')) $('textInput').placeholder = L.typePh;
-  if ($('chInput')) $('chInput').placeholder = L.chatPh;
-  if ($('videoStatus')) $('videoStatus').textContent = L.videoConnected;
-  if ($('tapToPlayOverlay')) $('tapToPlayOverlay').textContent = L.tapToPlay;
-  if ($('menuCamera')) $('menuCamera').textContent = L.menuCamera;
-  if ($('menuGallery')) $('menuGallery').textContent = L.menuGallery;
-  if ($('menuVideo')) $('menuVideo').textContent = L.menuVideo;
-  if ($('playlistTitle')) $('playlistTitle').textContent = L.playlistTitle;
+  $('landingSubtitle').textContent = L.chooseMode;
+  $('btnLocalLabel').textContent = L.localMode;
+  $('btnRemoteLabel').textContent = L.remoteMode;
+  $('btnLogoutLabel').textContent = L.logout;
+  $('frOnlinePill').textContent = L.onlineBadge;
+  $('friendLabel').textContent = L.friend;
+  $('youLabel').textContent = L.you;
+  $('uploadBtn').textContent = L.avatarBtn;
+  $('backBtn').textContent = L.backBtn;
+  $('textInput').placeholder = L.typePh;
+  $('chInput').placeholder = L.chatPh;
+  $('videoStatus').textContent = L.videoConnected;
+  $('tapToPlayOverlay').textContent = L.tapToPlay;
+  $('menuCamera').textContent = L.menuCamera;
+  $('menuGallery').textContent = L.menuGallery;
+  $('menuVideo').textContent = L.menuVideo;
+  $('playlistTitle').textContent = L.playlistTitle;
 
-  if ($('voiceSelect')) {
-    const curVoice = $('voiceSelect').value || 'woman';
-    $('voiceSelect').innerHTML = '';
-    L.voices.forEach(([v, label]) => {
-      const o = document.createElement('option'); o.value = v; o.textContent = label;
-      $('voiceSelect').appendChild(o);
-    });
-    $('voiceSelect').value = curVoice;
-  }
+  const curVoice = $('voiceSelect').value || 'woman';
+  $('voiceSelect').innerHTML = '';
+  L.voices.forEach(([v, label]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = label;
+    $('voiceSelect').appendChild(o);
+  });
+  $('voiceSelect').value = curVoice;
 
   populateLangSelect($('langA'), L.langs, 'ar');
   populateLangSelect($('langB'), L.langs, 'fr');
@@ -594,104 +574,56 @@ function applyFullAppLanguage(lang) {
 }
 
 function changeAuthLang(lang) {
-  currentAuthLang = AUTH_TRANS[lang] ? lang : 'ar';
-  try { localStorage.setItem('authLang', currentAuthLang); } catch (e) {}
+  currentAuthLang = lang;
+  localStorage.setItem('authLang', lang);
   const htmlRoot = document.getElementById('htmlRoot');
-  if (htmlRoot) {
-    htmlRoot.setAttribute('dir', currentAuthLang === 'ar' ? 'rtl' : 'ltr');
-    htmlRoot.setAttribute('lang', currentAuthLang);
-  }
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    const btnLang = btn.getAttribute('data-auth-lang') || btn.textContent.toLowerCase();
-    btn.classList.toggle('active', btnLang === currentAuthLang);
-  });
-  const t = AUTH_TRANS[currentAuthLang];
-  if ($('authTitle')) $('authTitle').textContent = isLoginMode ? t.loginTitle : t.registerTitle;
-  if ($('authEmail')) $('authEmail').placeholder = t.email;
-  if ($('authPassword')) $('authPassword').placeholder = t.pass;
-  if ($('authSubmitBtn')) $('authSubmitBtn').textContent = isLoginMode ? t.btnLogin : t.btnRegister;
-  if ($('authToggleBtn')) $('authToggleBtn').textContent = isLoginMode ? t.toggleToReg : t.toggleToLogin;
-  if ($('authDivider')) $('authDivider').textContent = t.or;
-  if ($('btnAuthGoogle')) $('btnAuthGoogle').textContent = '🌐 ' + t.google;
-  if ($('btnAuthGithub')) $('btnAuthGithub').textContent = '🐙 ' + t.github;
-  if ($('btnAuthTwitter')) $('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
-  applyFullAppLanguage(currentAuthLang);
+  htmlRoot.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+  htmlRoot.setAttribute('lang', lang);
+  document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+  const activeBtn = Array.from(document.querySelectorAll('.lang-btn')).find(b => b.textContent.toLowerCase() === lang.toLowerCase());
+  if (activeBtn) activeBtn.classList.add('active');
+  const t = AUTH_TRANS[lang];
+  document.getElementById('authTitle').textContent = isLoginMode ? t.loginTitle : t.registerTitle;
+  document.getElementById('authEmail').placeholder = t.email;
+  document.getElementById('authPassword').placeholder = t.pass;
+  document.getElementById('authSubmitBtn').textContent = isLoginMode ? t.btnLogin : t.btnRegister;
+  document.getElementById('authToggleBtn').textContent = isLoginMode ? t.toggleToReg : t.toggleToLogin;
+  document.getElementById('authDivider').textContent = t.or;
+  document.getElementById('btnAuthGoogle').textContent = '🌐 ' + t.google;
+  document.getElementById('btnAuthGithub').textContent = '🐙 ' + t.github;
+  document.getElementById('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
+  applyFullAppLanguage(lang);
 }
-
-function toggleAuthMode() {
-  isLoginMode = !isLoginMode;
-  showAuthError('');
-  changeAuthLang(currentAuthLang);
-}
-
+function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
+function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
 function handleEmailAuth() {
-  if (!auth) return showAuthError('⚠️ Firebase auth غير متاح.');
-  const email = ($('authEmail').value || '').trim();
-  const password = $('authPassword').value || '';
-  if (!email || !password) return showAuthError('Please fill all fields');
-  showAuthError('');
-  const btn = $('authSubmitBtn');
-  const prev = btn.textContent;
-  btn.textContent = '...';
-  btn.disabled = true;
-  const req = isLoginMode
-    ? auth.signInWithEmailAndPassword(email, password)
-    : auth.createUserWithEmailAndPassword(email, password);
-  req.catch(err => {
-    showAuthError((err && err.message) || String(err));
-    changeAuthLang(currentAuthLang);
-  }).finally(() => {
-    btn.disabled = false;
-    btn.textContent = prev;
-  });
+  const email = document.getElementById('authEmail').value;
+  const password = document.getElementById('authPassword').value;
+  if (!email || !password) return showAuthError("Please fill all fields");
+  showAuthError(""); document.getElementById('authSubmitBtn').textContent = "...";
+  if (isLoginMode) auth.signInWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
+  else auth.createUserWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
 }
-
-function loginWithProvider(ProviderCtor) {
-  if (!auth) return showAuthError('⚠️ Firebase auth غير متاح.');
-  showAuthError('');
-  auth.signInWithRedirect(new ProviderCtor()).catch(err => showAuthError((err && err.message) || String(err)));
-}
-function loginWithGoogle() { loginWithProvider(firebase.auth.GoogleAuthProvider); }
-function loginWithGithub() { loginWithProvider(firebase.auth.GithubAuthProvider); }
-function loginWithTwitter() { loginWithProvider(firebase.auth.TwitterAuthProvider); }
-function logoutUser() {
-  if (!auth) { window.location.reload(); return; }
-  auth.signOut().then(() => window.location.reload()).catch(() => window.location.reload());
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    btn.addEventListener('click', () => changeAuthLang(btn.getAttribute('data-auth-lang') || btn.textContent.toLowerCase()));
-  });
-  if ($('authSubmitBtn')) $('authSubmitBtn').addEventListener('click', handleEmailAuth);
-  if ($('authToggleBtn')) $('authToggleBtn').addEventListener('click', toggleAuthMode);
-  if ($('btnAuthGoogle')) $('btnAuthGoogle').addEventListener('click', loginWithGoogle);
-  if ($('btnAuthGithub')) $('btnAuthGithub').addEventListener('click', loginWithGithub);
-  if ($('btnAuthTwitter')) $('btnAuthTwitter').addEventListener('click', loginWithTwitter);
-  if ($('authPassword')) $('authPassword').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); handleEmailAuth(); }
-  });
-  changeAuthLang((() => { try { return localStorage.getItem('authLang') || 'ar'; } catch (e) { return 'ar'; } })());
+function loginWithGoogle() { auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()).catch(err => showAuthError(err.message)); }
+function loginWithGithub() { auth.signInWithRedirect(new firebase.auth.GithubAuthProvider()).catch(err => showAuthError(err.message)); }
+function loginWithTwitter() { auth.signInWithRedirect(new firebase.auth.TwitterAuthProvider()).catch(err => showAuthError(err.message)); }
+function logoutUser() { auth.signOut().then(() => window.location.reload()); }
+auth.getRedirectResult().catch((e) => showAuthError(e.message));
+auth.onAuthStateChanged(user => {
+  const authOverlay = document.getElementById('authOverlay');
+  const landingOverlay = document.getElementById('landingOverlay');
+  if (user) {
+    currentUser = user;
+    authOverlay.style.display = 'none';
+    landingOverlay.style.display = 'flex';
+    initFriends().catch(() => {});
+  } else {
+    currentUser = null;
+    authOverlay.style.display = 'flex';
+    landingOverlay.style.display = 'none';
+    teardownFriends();
+  }
 });
-
-if (auth) {
-  auth.getRedirectResult().catch((e) => { if (e && e.message) showAuthError(e.message); });
-  auth.onAuthStateChanged(user => {
-    const authOverlay = document.getElementById('authOverlay');
-    const landingOverlay = document.getElementById('landingOverlay');
-    if (user) {
-      currentUser = user;
-      if (authOverlay) authOverlay.style.display = 'none';
-      if (landingOverlay) landingOverlay.style.display = 'flex';
-      if (typeof initFriends === 'function') initFriends().catch(() => {});
-    } else {
-      currentUser = null;
-      if (authOverlay) authOverlay.style.display = 'flex';
-      if (landingOverlay) landingOverlay.style.display = 'none';
-      if (typeof teardownFriends === 'function') teardownFriends();
-    }
-  });
-}
 
 const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
 const SERVER_URL = BASE_SERVER_URL + "/chat";
@@ -700,21 +632,15 @@ const ROOM_CREATE_URL = BASE_SERVER_URL + "/rooms/create";
 const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
 const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://');
 const REQUEST_TIMEOUT_MS = 60000;
-const SESSION_ID = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '_' + Math.random().toString(36).slice(2));
-
-// رفع التجميع ليستوعب حتى ~20 كلمة في نطاق ~0.5 متر مع الاستفادة من سياق الحديث لتصحيح الكلمات المتشابهة
-const FAST_WORD_FLUSH_MS = 12000;     // يجمع حتى نحو 20 كلمة عند استمرار الكلام الطبيعي
-const FAST_SILENCE_FLUSH_MS = 1400;   // مهلة صمت كافية بعد الجملة لعدم قطع الكلام في منتصفه
-const MIN_SPEECH_MS_FOR_BATCH = 1400; // حد أدنى لتجنب الضجيج الخاطف والكلمات العابرة الفردية
-const MAX_STREAM_CHUNK_MS = 15000;    // حد أقصى للدفعة المستمرة (~20 كلمة)
-const FAR_FIELD_GAIN = 1.15;          // نطاق التقاط عملي في حدود ~0.5 متر تقريباً
-const FAR_FIELD_RMS_THRESHOLD = 0.018;
-const FAR_FIELD_MIN_PEAK = 0.012;
+const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+const LONG_RECORD_CHUNK_MS = 5 * 60 * 1000;
+const LONG_RECORD_SILENCE_MS = 3000;
 
 function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} }
 wakeServer();
 
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn');
+const $ = id => document.getElementById(id);
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
 const micA = $('micA'), micB = $('micB'), remoteMicBtn = $('remoteMicBtn'), floatingMicBtn = $('floatingMicBtn'), toggleCamBtn = $('toggleCamBtn');
 const langA = $('langA'), langB = $('langB');
 const clearBtn = $('clearBtn'), statusEl = $('status'), backBtn = $('backBtn');
@@ -729,35 +655,19 @@ const uploadBtn = $('uploadBtn'), videoAvatarUpload = $('videoAvatarUpload'), re
 const transToggleBtnRoom = $('transToggleBtnRoom'), transToggleBtnLocal = $('transToggleBtnLocal'), voiceSelect = $('voiceSelect');
 const callOverlay = $('callOverlay');
 
-if ($('btnLogout')) $('btnLogout').addEventListener('click', logoutUser);
+$('btnLogout').addEventListener('click', logoutUser);
 
 let appMode = 'none';
 let isSending = false, isCompressing = false, isTranslatorMode = true;
-let currentAudio = null, currentSpokenElement = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
 let ws = null, wsReconnectTimer = null, pingInterval = null, myName = 'User', myLang = 'ar', currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
 let pc = null, localStream = null, iceCandidatesQueue = [];
 let isCameraOn = true, isWebRtcMicOn = true, callWithVideo = true;
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
-
-let localContinuousSessions = { A: null, B: null };
-let isManualTranslating = false;
-let remoteStreamEngine = null;
+let localRecorder = null, localStreamMic = null, localChunks = [], localStartTime = 0, isLocalProcessing = false;
+let isManualTranslating = false, audioRecorder = null, translationAudioCtx = null;
 let myIsCaller = false, _rtcInitiated = false;
 let currentIncomingCall = null, outgoingCallDocId = null, outgoingCallUnsub = null, ringtoneAudio = null;
-let recentConversationContext = [];
-
-function pushConversationContext(role, text) {
-  const clean = (text || '').trim();
-  if (!clean) return;
-  recentConversationContext.push(`${role}: ${clean.slice(0, 240)}`);
-  if (recentConversationContext.length > 8) {
-    recentConversationContext = recentConversationContext.slice(-8);
-  }
-}
-
-function getConversationContextString() {
-  return recentConversationContext.join('\n');
-}
 
 const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
 function showAppUI() {
@@ -767,14 +677,12 @@ function showAppUI() {
   });
 }
 
-if ($('playerLang')) {
-  $('playerLang').addEventListener('change', (e) => {
-    myLang = e.target.value;
-    try { localStorage.setItem('myChatLang', myLang); } catch (err) {}
-  });
-  myLang = (() => { try { return localStorage.getItem('myChatLang') || 'ar'; } catch (e) { return 'ar'; } })();
-  $('playerLang').value = myLang;
-}
+$('playerLang').addEventListener('change', (e) => {
+  myLang = e.target.value;
+  localStorage.setItem('myChatLang', myLang);
+});
+myLang = localStorage.getItem('myChatLang') || 'ar';
+$('playerLang').value = myLang;
 
 function updateTranslatorUI() {
   const textRoom = isTranslatorMode ? '🌐 ON' : '🌐 OFF';
@@ -801,9 +709,9 @@ function setTranslatorMode(isOn) {
   updateTranslatorUI();
   if (appMode === 'remote') {
     if (isOn) {
+      if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
       isWebRtcMicOn = false;
-      if (!isManualTranslating) startManualTranslation();
     } else {
       if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true);
@@ -815,32 +723,17 @@ function setTranslatorMode(isOn) {
 if (transToggleBtnRoom) transToggleBtnRoom.addEventListener('click', () => setTranslatorMode(!isTranslatorMode));
 if (transToggleBtnLocal) transToggleBtnLocal.addEventListener('click', () => setTranslatorMode(!isTranslatorMode));
 
-function setStatus(s) { if (statusEl) statusEl.textContent = s; }
+function setStatus(s) { statusEl.textContent = s; }
 function resetStatus() {
   if (appMode === 'remote') {
-    if (isTranslatorMode) setStatus(isManualTranslating ? '🎤 ⚡' : uiT('ready'));
+    if (isTranslatorMode) setStatus(isManualTranslating ? '🎤 ...' : uiT('ready'));
     else setStatus(uiT('ready'));
   } else {
-    const anyLocalActive = !!(localContinuousSessions.A || localContinuousSessions.B);
-    setStatus(anyLocalActive ? '🎤 ⚡' : uiT('ready'));
+    setStatus(uiT('ready'));
   }
 }
-function setBusy(busy) { isSending = busy; if (sendBtn) sendBtn.disabled = busy || isCompressing; }
+function setBusy(busy) { isSending = busy; sendBtn.disabled = busy || isCompressing; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-
-// زر قراءة/إسكات غير ظاهر: النقر على الرسالة يقرأها وإذا كانت تقرأ الآن يضغط مرة أخرى فيسكتها
-function toggleSpeakElement(el, text, lang) {
-  if (!text) return;
-  const isSamePlaying = (currentSpokenElement === el) && (isBotTalking || (currentAudio && !currentAudio.paused) || ('speechSynthesis' in window && speechSynthesis.speaking));
-  if (isSamePlaying) {
-    stopAudio();
-    return;
-  }
-  stopAudio();
-  currentSpokenElement = el;
-  if (el) el.classList.add('playing');
-  speak(text, lang);
-}
 
 function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
@@ -861,7 +754,15 @@ function addMsg(text, className, lang, imageBase64 = null) {
   if (text) {
     div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
     div.addEventListener('click', () => {
-      toggleSpeakElement(div, text, lang || langA.value);
+      if (isSending || appMode === 'remote') return;
+      if (div.classList.contains('playing')) {
+        stopAudio();
+        div.classList.remove('playing');
+      } else {
+        document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing'));
+        div.classList.add('playing');
+        speak(text, lang || langA.value);
+      }
     });
   }
   chatEl.appendChild(div);
@@ -879,10 +780,6 @@ function fetchWithTimeout(url, options, timeoutMs) {
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 function langNameFor(code) { return { 'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German', 'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian', 'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian' }[code] || 'English'; }
-function transcribeHintFor(code) {
-  if (code === 'ar') return 'Arabic including Tunisian dialect (الدارجة التونسية) and MSA';
-  return langNameFor(code);
-}
 function localeFor(code) { return { 'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE', 'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU', 'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO' }[code] || 'en-US'; }
 function cleanTextForTTS(text) {
   if (!text) return "";
@@ -905,54 +802,41 @@ function compressImage(base64Str, maxWidth = 800, quality = 0.7) {
 
 function setModeUI(mode) {
   appMode = mode;
-  UI_ELEMENTS.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
-  if (remoteBar) remoteBar.style.display = 'none';
-  if (remoteMicBtn) remoteMicBtn.style.display = 'none';
-  if (toggleCamBtn) toggleCamBtn.style.display = 'none';
-  if (mediaBtn) mediaBtn.style.display = 'none';
-  if (musicBtn) musicBtn.style.display = 'none';
-  if (uploadBtn) uploadBtn.style.display = 'none';
-  if (voiceSelect) voiceSelect.style.display = 'none';
-  if (videoContainer) videoContainer.style.display = 'none';
-  if ($('friendSection')) $('friendSection').style.display = 'none';
-  if (micA) micA.style.display = 'none';
-  if (micB) micB.style.display = 'none';
-  if (tapToPlayOverlay) tapToPlayOverlay.style.display = 'none';
+  UI_ELEMENTS.forEach(id => document.getElementById(id).style.display = 'none');
+  remoteBar.style.display = 'none'; remoteMicBtn.style.display = 'none'; toggleCamBtn.style.display = 'none';
+  mediaBtn.style.display = 'none'; musicBtn.style.display = 'none';
+  uploadBtn.style.display = 'none'; voiceSelect.style.display = 'none';
+  videoContainer.style.display = 'none';
+  $('friendSection').style.display = 'none'; micA.style.display = 'none'; micB.style.display = 'none';
+  tapToPlayOverlay.style.display = 'none';
 
   if (mode === 'local') {
     document.body.classList.remove('remote-mode');
     showAppUI();
-    if (mediaBtn) mediaBtn.style.display = 'flex';
-    if (musicBtn) musicBtn.style.display = 'flex';
-    if (uploadBtn) uploadBtn.style.display = 'inline-block';
-    if (voiceSelect) voiceSelect.style.display = 'inline-block';
+    mediaBtn.style.display = 'flex'; musicBtn.style.display = 'flex';
+    uploadBtn.style.display = 'inline-block'; voiceSelect.style.display = 'inline-block';
     if (transToggleBtnLocal) transToggleBtnLocal.style.display = 'inline-block';
     if (transToggleBtnRoom) transToggleBtnRoom.style.display = 'none';
-    if ($('friendSection')) $('friendSection').style.display = 'flex';
-    if (micA) micA.style.display = 'flex';
-    if (micB) micB.style.display = 'flex';
+    $('friendSection').style.display = 'flex'; micA.style.display = 'flex'; micB.style.display = 'flex';
   } else if (mode === 'remote') {
     document.body.classList.add('remote-mode');
     showAppUI();
-    if (remoteBar) remoteBar.style.display = 'flex';
-    if (remoteMicBtn) remoteMicBtn.style.display = 'flex';
-    if (toggleCamBtn) toggleCamBtn.style.display = 'flex';
-    if (mediaBtn) mediaBtn.style.display = 'flex';
-    if (voiceSelect) voiceSelect.style.display = 'inline-block';
+    remoteBar.style.display = 'flex'; remoteMicBtn.style.display = 'flex'; toggleCamBtn.style.display = 'flex';
+    mediaBtn.style.display = 'flex'; voiceSelect.style.display = 'inline-block';
     if (transToggleBtnLocal) transToggleBtnLocal.style.display = 'none';
     if (transToggleBtnRoom) transToggleBtnRoom.style.display = 'block';
   }
   updateTranslatorUI();
 }
 
-if ($('btnLocal')) $('btnLocal').addEventListener('click', () => {
+$('btnLocal').addEventListener('click', () => {
   $('landingOverlay').style.display = 'none';
   isTranslatorMode = true;
   setModeUI('local');
   resetStatus();
 });
 
-if ($('btnRemote')) $('btnRemote').addEventListener('click', async () => {
+$('btnRemote').addEventListener('click', async () => {
   $('landingOverlay').style.display = 'none';
   $('remoteJoinOverlay').style.display = 'flex';
   applyFriendsLang();
@@ -965,15 +849,14 @@ if ($('btnRemote')) $('btnRemote').addEventListener('click', async () => {
   }
 });
 
-if ($('backToLandingBtn')) $('backToLandingBtn').addEventListener('click', () => {
+$('backToLandingBtn').addEventListener('click', () => {
   $('remoteJoinOverlay').style.display = 'none';
   $('landingOverlay').style.display = 'flex';
 });
 
 async function cleanupAll() {
-  stopLocalContinuousMic('A');
-  stopLocalContinuousMic('B');
   if (isManualTranslating) stopManualTranslation();
+  if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
   stopAudio();
   if (appMode === 'remote') {
     shouldReconnect = false; if (wsReconnectTimer) clearTimeout(wsReconnectTimer); stopPing(); if (ws) ws.close();
@@ -989,28 +872,29 @@ async function cleanupAll() {
     $('landingOverlay').style.display = 'flex';
   }
 }
-if (backBtn) backBtn.addEventListener('click', cleanupAll);
+backBtn.addEventListener('click', cleanupAll);
 
-if (tapToPlayOverlay) tapToPlayOverlay.addEventListener('click', () => {
+tapToPlayOverlay.addEventListener('click', () => {
   remoteVideo.muted = false;
-  remoteVideo.play().then(() => { tapToPlayOverlay.style.display = 'none'; }).catch(() => {});
+  remoteVideo.play().then(() => { tapToPlayOverlay.style.display = 'none'; }).catch(e => console.log(e));
 });
-if (videoContainer) videoContainer.addEventListener('click', (e) => { if (e.target === closeVideoFullscreen || closeVideoFullscreen.contains(e.target) || e.target === tapToPlayOverlay) return; document.body.classList.toggle('video-maximized'); });
-if (localVideo) localVideo.addEventListener('click', (e) => { e.stopPropagation(); });
-if (closeVideoFullscreen) closeVideoFullscreen.addEventListener('click', (e) => { e.stopPropagation(); document.body.classList.remove('video-maximized'); });
+videoContainer.addEventListener('click', (e) => { if (e.target === closeVideoFullscreen || closeVideoFullscreen.contains(e.target) || e.target === tapToPlayOverlay) return; document.body.classList.toggle('video-maximized'); });
+localVideo.addEventListener('click', (e) => { e.stopPropagation(); });
+closeVideoFullscreen.addEventListener('click', (e) => { e.stopPropagation(); document.body.classList.remove('video-maximized'); });
 
-if (langA) langA.addEventListener('change', () => {
+langA.addEventListener('change', () => {
   if (appMode === 'remote') {
     myLang = langA.value;
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'change_lang', lang: myLang }));
   }
 });
 
-if (avatarWrap) avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
-if (closeFullscreen) closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
-if (clearBtn) clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; recentConversationContext = []; stopAudio(); });
+avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
+closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
+clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; stopAudio(); });
+stopAudioBtn.addEventListener('click', () => { stopAudio(); if (isManualTranslating) stopManualTranslation(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
 
-if (toggleCamBtn) toggleCamBtn.addEventListener('click', () => {
+toggleCamBtn.addEventListener('click', () => {
   isCameraOn = !isCameraOn;
   toggleCamBtn.classList.toggle('off', !isCameraOn);
   if (localStream) {
@@ -1024,7 +908,7 @@ async function startVideoCall(isCaller = false, enableVideo = true) {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         video: enableVideo,
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1, sampleRate: 48000 }
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
       });
       if (enableVideo && localStream.getVideoTracks().length > 0) {
         localVideo.srcObject = localStream;
@@ -1074,273 +958,114 @@ async function startVideoCall(isCaller = false, enableVideo = true) {
   }
 }
 
-// خط صوتي مضبوط لنطاق ~0.5 متر لتقليل الضجيج والأصوات البعيدة مع إبقاء الميكروفون مستمراً
-async function createNearFieldAudioPipeline() {
-  const rawStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: false,
-      channelCount: 1,
-      sampleRate: 48000
-    }
-  });
-  const rawTrack = rawStream.getAudioTracks()[0];
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch (e) {} }
-
-  const source = audioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
-  const hpFilter = audioCtx.createBiquadFilter();
-  hpFilter.type = 'highpass';
-  hpFilter.frequency.value = 110;
-
-  const lpFilter = audioCtx.createBiquadFilter();
-  lpFilter.type = 'lowpass';
-  lpFilter.frequency.value = 3800;
-
-  const gainNode = audioCtx.createGain();
-  gainNode.gain.value = FAR_FIELD_GAIN;
-
-  const analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 512;
-
-  const destination = audioCtx.createMediaStreamDestination();
-  source.connect(hpFilter);
-  hpFilter.connect(lpFilter);
-  lpFilter.connect(gainNode);
-  gainNode.connect(analyser);
-  analyser.connect(destination);
-
-  return {
-    rawTrack,
-    audioCtx,
-    analyser,
-    amplifiedTrack: destination.stream.getAudioTracks()[0],
-    stopAll() {
-      try { rawTrack.stop(); } catch (e) {}
-      try { if (audioCtx.state !== 'closed') audioCtx.close(); } catch (e) {}
-    }
-  };
-}
-
-function isLikelyHallucinationOrNoise(text) {
-  const t = (text || '').trim();
-  if (!t || t.length < 4) return true;
-  const words = t.split(/\s+/).filter(Boolean);
-  if (words.length < 2) return true;
-  const noisePatterns = /^(thank you|thanks for watching|subscribe|subtitles|mbc|أهلا بكم|شكرا للمشاهدة|اشترك في القناة|ترجمة|موسيقى|تصفيق)$/i;
-  if (noisePatterns.test(t)) return true;
-  return false;
-}
-
-// تصحيح سياقي للكلمات المتشابهة صوتياً بناءً على سياق الحديث السابق دون اختراع أو هلوسة
-async function refineTranscriptWithContext(rawTranscript, sourceLang, targetLang, translateMode) {
-  const ctxText = getConversationContextString();
-  const systemPrompt = translateMode
-    ? `You are a context-aware speech transcriber and translator.
-Use the recent conversation context ONLY to disambiguate homophones, dialectal words, or misheard words in ${transcribeHintFor(sourceLang)} so the spoken phrase fits the ongoing topic naturally without inventing or hallucinating words that were not spoken.
-Then translate the corrected source phrase into clear, natural ${langNameFor(targetLang)} (never forcing dialect back in spoken output).
-Return JSON ONLY with keys "corrected" and "translated".`
-    : `You are a context-aware speech transcriber.
-Use the recent conversation context ONLY to fix homophones, dialectal words, or misheard words in ${transcribeHintFor(sourceLang)} so the phrase matches the ongoing conversation naturally without inventing words that were not spoken.
-Return JSON ONLY with key "corrected".`;
-
-  const userPayload = ctxText
-    ? `Recent conversation context:\n${ctxText}\n\nRaw speech transcript:\n${rawTranscript}`
-    : `Raw speech transcript:\n${rawTranscript}`;
-
-  try {
-    const res = await fetchWithTimeout(SERVER_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPayload }
-        ],
-        is_translation: !!translateMode,
-        session_id: SESSION_ID
-      })
-    }, 20000);
-    if (!res.ok) return { corrected: rawTranscript, translated: '' };
-    const data = await res.json();
-    const reply = (data.reply || '').trim();
-    const jsonMatch = reply.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
-      const corrected = (parsed.corrected || '').trim() || rawTranscript;
-      const translated = (parsed.translated || '').trim();
-      return { corrected, translated };
-    }
-    return { corrected: rawTranscript, translated: translateMode ? reply : '' };
-  } catch (e) {
-    return { corrected: rawTranscript, translated: '' };
-  }
-}
-
-async function dispatchFastAudioBatch(blob, mimeType, durationMs, sourceLang, targetLang, onTranscript) {
-  const formData = new FormData();
-  formData.append('file', blob, 'audio.webm');
-  formData.append('language', sourceLang);
-  formData.append('dialect_hint', sourceLang === 'ar' ? 'tunisia_and_arab_dialects' : sourceLang);
-  formData.append('target_lang', targetLang);
-  formData.append('duration_ms', String(durationMs));
-  const ctxText = getConversationContextString();
-  if (ctxText) formData.append('context', ctxText);
-
-  try {
-    const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-    if (!res.ok) return;
-    const data = await res.json();
-    const rawOrig = (data.original || '').trim();
-    if (isLikelyHallucinationOrNoise(rawOrig)) return;
-
-    const refined = await refineTranscriptWithContext(rawOrig, sourceLang, targetLang, isTranslatorMode);
-    const finalOrig = (refined.corrected || rawOrig).trim();
-    if (isLikelyHallucinationOrNoise(finalOrig)) return;
-
-    const finalTranslated = (refined.translated || (data.translated || '')).trim();
-    pushConversationContext(sourceLang, finalOrig);
-    await onTranscript(finalOrig, finalTranslated);
-  } catch (e) {}
-}
-
-function attachContinuousChunkLoop(session, onBatchReady) {
-  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-  const rmsBuffer = new Float32Array(session.pipeline.analyser.fftSize);
-
-  const openNextRecorder = () => {
-    if (!session.active) return;
-    let chunks = [];
-    let chunkPeak = 0;
-    let voicedMs = 0;
-    let chunkStart = Date.now();
-    let lastVoiceAt = Date.now();
-    let flushed = false;
-
-    const rec = new MediaRecorder(new MediaStream([session.pipeline.amplifiedTrack]), { mimeType });
-    session.currentRecorder = rec;
-
-    const flushCurrentChunk = () => {
-      if (flushed) return;
-      flushed = true;
-      clearInterval(watchTimer);
-      if (rec.state === 'recording') {
-        try { rec.stop(); } catch (e) {}
-      }
-      if (session.active) {
-        setTimeout(() => { if (session.active) openNextRecorder(); }, 60);
-      }
-    };
-
-    rec.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-    };
-
-    rec.onstop = () => {
-      const dur = Date.now() - chunkStart;
-      if (chunks.length > 0 && voicedMs >= MIN_SPEECH_MS_FOR_BATCH && chunkPeak >= FAR_FIELD_MIN_PEAK) {
-        const blob = new Blob(chunks, { type: mimeType });
-        onBatchReady(blob, mimeType, dur);
-      }
-    };
-
-    const watchTimer = setInterval(() => {
-      if (!session.active || flushed) {
-        clearInterval(watchTimer);
-        return;
-      }
-      try {
-        session.pipeline.analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0;
-        for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
-        const rms = Math.sqrt(sum / rmsBuffer.length);
-        if (rms > chunkPeak) chunkPeak = rms;
-        if (rms >= FAR_FIELD_RMS_THRESHOLD) {
-          lastVoiceAt = Date.now();
-          voicedMs += 90;
-        }
-        const elapsed = Date.now() - chunkStart;
-        const silenceGap = Date.now() - lastVoiceAt;
-        const hasEnoughSpeech = voicedMs >= MIN_SPEECH_MS_FOR_BATCH;
-
-        // يجمع حتى نحو 20 كلمة عند استمرار الحديث أو يرسل عند وقفة صمت بعد كلام كافٍ
-        if ((hasEnoughSpeech && elapsed >= FAST_WORD_FLUSH_MS) ||
-            (hasEnoughSpeech && silenceGap >= FAST_SILENCE_FLUSH_MS) ||
-            elapsed >= MAX_STREAM_CHUNK_MS) {
-          flushCurrentChunk();
-        }
-      } catch (e) {}
-    }, 90);
-
-    session.stopWatch = () => {
-      flushed = true;
-      clearInterval(watchTimer);
-      if (rec.state === 'recording') {
-        try { rec.stop(); } catch (e) {}
-      }
-    };
-
-    rec.start(400);
-  };
-
-  openNextRecorder();
-}
-
-function stopLocalContinuousMic(speaker) {
-  const sess = localContinuousSessions[speaker];
-  if (!sess) return;
-  sess.active = false;
-  if (sess.stopWatch) { try { sess.stopWatch(); } catch (e) {} }
-  if (sess.pipeline) { try { sess.pipeline.stopAll(); } catch (e) {} }
-  localContinuousSessions[speaker] = null;
-  const btn = speaker === 'A' ? micA : micB;
-  if (btn) btn.classList.remove('recording');
-  resetStatus();
-}
-
 async function toggleLocalMic(speaker) {
+  if (isLocalProcessing) return;
   unlockAudio();
-  if (localContinuousSessions[speaker]) {
-    stopLocalContinuousMic(speaker);
+
+  if (localRecorder && localRecorder.state === 'recording') {
+    localRecorder.stop();
+    micA.classList.remove('recording'); micB.classList.remove('recording');
     return;
   }
+  if (localRecorder) { try { localRecorder.stop(); } catch (e) {} }
 
+  const lang = speaker === 'A' ? langA.value : langB.value;
+  const targetLang = speaker === 'A' ? langB.value : langA.value;
   const btn = speaker === 'A' ? micA : micB;
-  try {
-    const pipeline = await createNearFieldAudioPipeline();
-    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
-    localContinuousSessions[speaker] = session;
-    if (btn) btn.classList.add('recording');
-    resetStatus();
 
-    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
-      if (!session.active) return;
-      const srcLang = speaker === 'A' ? langA.value : langB.value;
-      const dstLang = speaker === 'A' ? langB.value : langA.value;
-      await dispatchFastAudioBatch(blob, mimeType, dur, srcLang, dstLang, async (orig, translated) => {
-        if (!session.active) return;
-        addMsg(orig, speaker === 'A' ? 'user-a' : 'user-b', srcLang);
-        if (isTranslatorMode) {
-          if (translated) {
-            pushConversationContext(dstLang, translated);
-            addMsg(`↳ ${translated}`, 'bot', dstLang);
-            speak(translated, dstLang);
-          } else {
-            ask(orig, srcLang, dstLang, speaker);
-          }
-        } else {
-          ask(orig, srcLang, dstLang, speaker);
-        }
-      });
+  try {
+    localStreamMic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
     });
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(localStreamMic);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const rmsBuffer = new Float32Array(analyser.fftSize);
+    let rmsMax = 0, silenceStart = Date.now(), noiseFloor = 0, calibrationCount = 0;
+
+    const calibrationInterval = setInterval(() => {
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        noiseFloor += Math.sqrt(sum / rmsBuffer.length);
+        calibrationCount++;
+        if (calibrationCount >= 10) { noiseFloor = Math.min(noiseFloor / calibrationCount, 0.05); clearInterval(calibrationInterval); }
+      } catch (e) {}
+    }, 100);
+
+    const intervalId = setInterval(() => {
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        const rms = Math.sqrt(sum / rmsBuffer.length);
+        if (rms > rmsMax) rmsMax = rms;
+        const threshold = Math.max(0.02, noiseFloor + 0.015);
+        if (rms > threshold) silenceStart = Date.now();
+        else if (Date.now() - silenceStart > LONG_RECORD_SILENCE_MS && localRecorder && localRecorder.state === 'recording') {
+          localRecorder.stop();
+        }
+      } catch (e) {}
+    }, 100);
+
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    localRecorder = new MediaRecorder(localStreamMic, { mimeType });
+    localChunks = [];
+    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
+
+    localRecorder.onstop = async () => {
+      clearInterval(intervalId); clearInterval(calibrationInterval);
+      if (localStreamMic) localStreamMic.getTracks().forEach(t => t.stop());
+      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch (e) {}
+
+      const durationMs = Date.now() - localStartTime;
+      if (durationMs < 800 || rmsMax < 0.005) {
+        isLocalProcessing = false; unlockMics();
+        return;
+      }
+
+      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
+      const formData = new FormData();
+      formData.append('file', blob, 'audio.webm');
+      formData.append('target_lang', targetLang);
+      formData.append('language', lang);
+      formData.append('duration_ms', String(durationMs));
+
+      try {
+        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.original && data.original.length > 1) {
+            addMsg(data.original, speaker === 'A' ? 'user-a' : 'user-b', lang);
+            if (isTranslatorMode) {
+              if (data.translated) { addMsg(`↳ ${data.translated}`, 'bot', targetLang); speak(data.translated, targetLang); }
+            } else {
+              ask(data.original, lang, targetLang, speaker);
+            }
+          }
+        }
+      } catch (e) {}
+
+      isLocalProcessing = false; unlockMics();
+    };
+
+    localRecorder.start(1000);
+    localStartTime = Date.now();
+    btn.classList.add('recording');
+    micA.disabled = speaker !== 'A'; micB.disabled = speaker !== 'B';
+    setStatus('🎤 ...');
   } catch (e) {
-    stopLocalContinuousMic(speaker);
+    isLocalProcessing = false; unlockMics();
   }
 }
-
-if (micA) micA.addEventListener('click', () => toggleLocalMic('A'));
-if (micB) micB.addEventListener('click', () => toggleLocalMic('B'));
+function unlockMics() {
+  micA.disabled = false; micB.disabled = false;
+  micA.classList.remove('recording'); micB.classList.remove('recording');
+  resetStatus();
+}
+micA.addEventListener('click', () => toggleLocalMic('A'));
+micB.addEventListener('click', () => toggleLocalMic('B'));
 
 async function toggleRemoteMic() {
   if (isTranslatorMode) {
@@ -1353,64 +1078,125 @@ async function toggleRemoteMic() {
   updateTranslatorUI();
   resetStatus();
 }
-if (remoteMicBtn) remoteMicBtn.addEventListener('click', toggleRemoteMic);
-if (floatingMicBtn) floatingMicBtn.addEventListener('click', toggleRemoteMic);
+remoteMicBtn.addEventListener('click', toggleRemoteMic);
+floatingMicBtn.addEventListener('click', toggleRemoteMic);
 
 async function startManualTranslation() {
   if (isManualTranslating) return;
   try {
-    const pipeline = await createNearFieldAudioPipeline();
-    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
-    remoteStreamEngine = session;
+    const transStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
+    });
+    const rawTrack = transStream.getAudioTracks()[0];
+    translationAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = translationAudioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
+    const hp = translationAudioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
+    const analyser = translationAudioCtx.createAnalyser(); analyser.fftSize = 512;
+    const destination = translationAudioCtx.createMediaStreamDestination();
+    source.connect(hp); hp.connect(analyser); analyser.connect(destination);
+
+    const filteredTrack = destination.stream.getAudioTracks()[0];
+    const rmsBuffer = new Float32Array(analyser.fftSize);
+    let rmsMax = 0, silenceStart = Date.now(), chunkStartTime = Date.now(), noiseFloor = 0, calibrationCount = 0;
+
+    const calibrationInterval = setInterval(() => {
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        noiseFloor += Math.sqrt(sum / rmsBuffer.length);
+        calibrationCount++;
+        if (calibrationCount >= 10) { noiseFloor = Math.min(noiseFloor / calibrationCount, 0.05); clearInterval(calibrationInterval); }
+      } catch (e) {}
+    }, 100);
+
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    const startNewChunk = () => {
+      let chunks = [];
+      audioRecorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
+      audioRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      audioRecorder.onstop = async () => {
+        const durationMs = Date.now() - chunkStartTime;
+        if (chunks.length === 0 || durationMs < 800 || rmsMax < 0.005) return;
+        const blob = new Blob(chunks, { type: mimeType });
+        const formData = new FormData();
+        formData.append('file', blob, 'audio.webm');
+        formData.append('target_lang', myLang);
+        formData.append('language', myLang);
+        formData.append('duration_ms', String(durationMs));
+        try {
+          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.original && data.original.length > 1) {
+              addMsg(data.original, 'user-a', myLang);
+              sendRemoteMessage(data.original);
+            }
+          }
+        } catch (e) {}
+      };
+      audioRecorder.start(1000);
+      chunkStartTime = Date.now(); rmsMax = 0; silenceStart = Date.now();
+    };
+    startNewChunk();
+
+    const vadInterval = setInterval(() => {
+      if (!isManualTranslating) return;
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        const rms = Math.sqrt(sum / rmsBuffer.length);
+        const threshold = Math.max(0.02, noiseFloor + 0.015);
+        if (rms > threshold) { if (rms > rmsMax) rmsMax = rms; silenceStart = Date.now(); }
+        else if (Date.now() - silenceStart > LONG_RECORD_SILENCE_MS && audioRecorder && audioRecorder.state === 'recording') {
+          audioRecorder.stop();
+          setTimeout(() => { if (isManualTranslating) startNewChunk(); }, 200);
+        }
+        if (Date.now() - chunkStartTime > LONG_RECORD_CHUNK_MS && audioRecorder && audioRecorder.state === 'recording') {
+          audioRecorder.stop();
+          setTimeout(() => { if (isManualTranslating) startNewChunk(); }, 200);
+        }
+      } catch (e) {}
+    }, 200);
+
     isManualTranslating = true;
     updateTranslatorUI();
-    resetStatus();
-
-    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
-      if (!session.active || !isManualTranslating) return;
-      await dispatchFastAudioBatch(blob, mimeType, dur, myLang, myLang, async (orig) => {
-        if (!session.active || !isManualTranslating) return;
-        addMsg(orig, 'user-a', myLang);
-        sendRemoteMessage(orig);
-      });
-    });
-  } catch (e) {
-    stopManualTranslation();
-  }
+    setStatus('🎤 ...');
+    window._vadInterval = vadInterval;
+    window._rawTrack = rawTrack;
+    window._calibrationInterval = calibrationInterval;
+  } catch (e) {}
 }
 
 function stopManualTranslation() {
+  if (!isManualTranslating) return;
   isManualTranslating = false;
-  if (remoteStreamEngine) {
-    remoteStreamEngine.active = false;
-    if (remoteStreamEngine.stopWatch) { try { remoteStreamEngine.stopWatch(); } catch (e) {} }
-    if (remoteStreamEngine.pipeline) { try { remoteStreamEngine.pipeline.stopAll(); } catch (e) {} }
-    remoteStreamEngine = null;
-  }
+  if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
+  if (window._calibrationInterval) { clearInterval(window._calibrationInterval); window._calibrationInterval = null; }
+  if (window._rawTrack) { try { window._rawTrack.stop(); } catch (e) {} window._rawTrack = null; }
+  if (audioRecorder && audioRecorder.state === 'recording') audioRecorder.stop();
+  try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') translationAudioCtx.close(); } catch (e) {}
+  translationAudioCtx = null;
   updateTranslatorUI();
-  resetStatus();
 }
 
-if (sendBtn) sendBtn.addEventListener('click', () => {
+sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
   if (appMode === 'remote') {
-    if (t) { pushConversationContext(myLang, t); addMsg(t, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; }
+    if (t) { addMsg(t, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; }
   } else {
-    if (t || attachedImageBase64) { if (t) pushConversationContext(langA.value, t); addMsg(t, 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
+    if (t || attachedImageBase64) { addMsg(t, 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
   }
 });
-if (inputEl) inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
+inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
 function buildSystemPrompt(targetLang, sourceLang, isImage = false) {
-  const ctxText = getConversationContextString();
-  const ctxBlock = ctxText ? `\nRecent conversation context (use to disambiguate words without inventing content):\n${ctxText}` : '';
   if (isImage) {
-    return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]${ctxBlock}`;
+    return `Describe this image in detail in ${langNameFor(sourceLang)}, then translate your description to ${langNameFor(targetLang)}. Format: [Original description in ${langNameFor(sourceLang)}] ||| [Translation in ${langNameFor(targetLang)}]`;
   }
   if (isTranslatorMode) {
-    return `You are a fast, context-aware translator. Understand spoken input in ${transcribeHintFor(sourceLang)}, including Tunisian dialect and regional Arabic dialects, resolve homophones or dialect words naturally using the conversation context without inventing words or hallucinating, and translate faithfully into clear, natural ${langNameFor(targetLang)} without forcing dialect back in spoken output. Output ONLY the translated text.${ctxBlock}`;
+    return `You are an expert expressive translator specializing in Arabic dialects and conversational language. Translate the following text from ${langNameFor(sourceLang)} to ${langNameFor(targetLang)}. Preserve the tone, emotion, and conversational style. Add proper punctuation and formatting to make the text natural and readable. Output ONLY the translated text.`;
   }
-  return `You are Chat-Core, a helpful assistant. Understand user input even in Tunisian or regional Arabic dialects, and reply clearly in standard ${langNameFor(targetLang)} rather than forcing dialect speech. Never use any other language.${ctxBlock}`;
+  return `You are Chat-Core, a helpful assistant with deep knowledge of Arabic dialects and expressive language. You must reply ONLY in ${langNameFor(targetLang)}. Use natural, conversational tone with proper punctuation and formatting. Never use any other language.`;
 }
 
 async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
@@ -1440,13 +1226,10 @@ async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
     let replyText = (data.reply || '').trim();
     if (isImage && replyText.includes('|||')) {
       const parts = replyText.split('|||');
-      pushConversationContext(sourceLang, parts[0].trim());
-      pushConversationContext(targetLang, parts[1].trim());
       addMsg(parts[0].trim(), speaker === 'A' ? 'user-a' : 'user-b', sourceLang, attachedImageBase64);
       addMsg(`↳ ${parts[1].trim()}`, 'bot', targetLang);
       speak(parts[1].trim(), targetLang);
     } else {
-      pushConversationContext(targetLang || sourceLang, replyText);
       addMsg(replyText, isTranslatorMode ? (speaker === 'A' ? 'user-b' : 'user-a') : 'user-b', targetLang || 'AUTO', isImage ? attachedImageBase64 : null);
       resetStatus();
       speak(replyText, targetLang || langA.value);
@@ -1455,8 +1238,8 @@ async function ask(text, sourceLang, targetLang, speaker, isImage = false) {
   } catch (e) { addMsg('⚠️ ' + e.message, 'bot'); } finally { setBusy(false); resetStatus(); }
 }
 
-if (uploadBtn) uploadBtn.addEventListener('click', () => { videoAvatarUpload.value = ''; videoAvatarUpload.click(); });
-if (videoAvatarUpload) videoAvatarUpload.addEventListener('change', (e) => {
+uploadBtn.addEventListener('click', () => { videoAvatarUpload.value = ''; videoAvatarUpload.click(); });
+videoAvatarUpload.addEventListener('change', (e) => {
   const file = e.target.files[0]; if (!file) return;
   if (currentAvatarObjectUrl) URL.revokeObjectURL(currentAvatarObjectUrl);
   currentAvatarObjectUrl = URL.createObjectURL(file);
@@ -1464,63 +1247,62 @@ if (videoAvatarUpload) videoAvatarUpload.addEventListener('change', (e) => {
   if (isBotTalking) avatarVideo.play().catch(() => {});
   removeAvatarBtn.style.display = 'flex';
 });
-if (removeAvatarBtn) removeAvatarBtn.addEventListener('click', (e) => {
+removeAvatarBtn.addEventListener('click', (e) => {
   e.stopPropagation(); avatarVideo.pause(); avatarVideo.removeAttribute('src'); avatarVideo.load();
   avatarVideo.style.display = 'none'; avatarLogo.style.display = 'block'; removeAvatarBtn.style.display = 'none';
   if (currentAvatarObjectUrl) { URL.revokeObjectURL(currentAvatarObjectUrl); currentAvatarObjectUrl = null; }
 });
-if (mediaBtn) mediaBtn.addEventListener('click', (e) => { e.stopPropagation(); musicMenu.style.display = 'none'; if (actionMenu.style.display === 'flex') actionMenu.style.display = 'none'; else { const rect = mediaBtn.getBoundingClientRect(); actionMenu.style.display = 'flex'; actionMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; actionMenu.style.left = Math.max(10, rect.left - 50) + 'px'; } });
-if (musicBtn) musicBtn.addEventListener('click', (e) => { e.stopPropagation(); actionMenu.style.display = 'none'; if (musicMenu.style.display === 'block') musicMenu.style.display = 'none'; else { const rect = musicBtn.getBoundingClientRect(); musicMenu.style.display = 'block'; musicMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; musicMenu.style.left = Math.max(10, rect.left - 80) + 'px'; } });
-document.addEventListener('click', (e) => { if (actionMenu && !actionMenu.contains(e.target) && e.target !== mediaBtn) actionMenu.style.display = 'none'; if (musicMenu && !musicMenu.contains(e.target) && e.target !== musicBtn) musicMenu.style.display = 'none'; });
-if (menuCamera) menuCamera.addEventListener('click', () => { actionMenu.style.display = 'none'; cameraUpload.value = ''; cameraUpload.click(); });
-if (menuGallery) menuGallery.addEventListener('click', () => { actionMenu.style.display = 'none'; galleryUpload.value = ''; galleryUpload.click(); });
-if (menuVideo) menuVideo.addEventListener('click', () => { actionMenu.style.display = 'none'; videoUpload.value = ''; videoUpload.click(); });
+mediaBtn.addEventListener('click', (e) => { e.stopPropagation(); musicMenu.style.display = 'none'; if (actionMenu.style.display === 'flex') actionMenu.style.display = 'none'; else { const rect = mediaBtn.getBoundingClientRect(); actionMenu.style.display = 'flex'; actionMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; actionMenu.style.left = Math.max(10, rect.left - 50) + 'px'; } });
+musicBtn.addEventListener('click', (e) => { e.stopPropagation(); actionMenu.style.display = 'none'; if (musicMenu.style.display === 'block') musicMenu.style.display = 'none'; else { const rect = musicBtn.getBoundingClientRect(); musicMenu.style.display = 'block'; musicMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; musicMenu.style.left = Math.max(10, rect.left - 80) + 'px'; } });
+document.addEventListener('click', (e) => { if (!actionMenu.contains(e.target) && e.target !== mediaBtn) actionMenu.style.display = 'none'; if (!musicMenu.contains(e.target) && e.target !== musicBtn) musicMenu.style.display = 'none'; });
+menuCamera.addEventListener('click', () => { actionMenu.style.display = 'none'; cameraUpload.value = ''; cameraUpload.click(); });
+menuGallery.addEventListener('click', () => { actionMenu.style.display = 'none'; galleryUpload.value = ''; galleryUpload.click(); });
+menuVideo.addEventListener('click', () => { actionMenu.style.display = 'none'; videoUpload.value = ''; videoUpload.click(); });
 
-if (videoUpload) videoUpload.addEventListener('change', async (e) => {
+videoUpload.addEventListener('change', async (e) => {
   const file = e.target.files[0]; if (!file) return;
   if (appMode === 'remote') return;
   if (file.size > 100 * 1024 * 1024) return;
   const targetLang = langB.value;
   setBusy(true);
-  const formData = new FormData(); formData.append('file', file); formData.append('target_lang', targetLang); formData.append('language', langA.value); formData.append('dialect_hint', langA.value === 'ar' ? 'tunisia_and_arab_dialects' : langA.value); formData.append('duration_ms', '10000');
+  const formData = new FormData(); formData.append('file', file); formData.append('target_lang', targetLang); formData.append('language', langA.value); formData.append('duration_ms', '10000');
   try {
     const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, 300000);
     if (res.ok) {
       const data = await res.json();
-      if (data.original) { pushConversationContext(langA.value, data.original); addMsg(data.original, 'user-b', 'AUTO'); }
-      if (data.translated && data.translated !== data.original) { pushConversationContext(targetLang, data.translated); addMsg(data.translated, 'bot', targetLang); }
+      if (data.original) addMsg(data.original, 'user-b', 'AUTO');
+      if (data.translated && data.translated !== data.original) addMsg(data.translated, 'bot', targetLang);
     }
   } catch (err) { addMsg('⚠️ ' + err.message, 'bot'); } finally { setBusy(false); e.target.value = ''; resetStatus(); }
 });
 
 async function handleImage(e) {
   const file = e.target.files[0]; if (!file) return;
-  isCompressing = true; if (sendBtn) sendBtn.disabled = true;
+  isCompressing = true; sendBtn.disabled = true;
   const reader = new FileReader();
   reader.onload = async ev => {
     const compressed = await compressImage(ev.target.result);
     if (appMode === 'remote') {
       if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'chat_media', media_type: 'image', data: compressed })); addMsg('', 'user-a', myLang, compressed); }
-      isCompressing = false; if (sendBtn) sendBtn.disabled = isSending;
+      isCompressing = false; sendBtn.disabled = isSending;
     } else {
       attachedFileText = null; attachedImageBase64 = compressed;
       imagePreview.src = attachedImageBase64; imagePreviewContainer.style.display = 'flex';
-      isCompressing = false; if (sendBtn) sendBtn.disabled = isSending;
+      isCompressing = false; sendBtn.disabled = isSending;
     }
   };
   reader.readAsDataURL(file);
 }
-if (galleryUpload) galleryUpload.addEventListener('change', handleImage);
-if (cameraUpload) cameraUpload.addEventListener('change', handleImage);
-if (cancelImageBtn) cancelImageBtn.addEventListener('click', (e) => { e.stopPropagation(); attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none'; });
+galleryUpload.addEventListener('change', handleImage);
+cameraUpload.addEventListener('change', handleImage);
+cancelImageBtn.addEventListener('click', (e) => { e.stopPropagation(); attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none'; });
 
-if (audioUpload) audioUpload.addEventListener('change', (e) => {
+audioUpload.addEventListener('change', (e) => {
   const files = e.target.files;
   for (let i = 0; i < files.length; i++) playlist.push({ name: files[i].name, url: URL.createObjectURL(files[i]) });
   renderPlaylist(); e.target.value = '';
 });
 function renderPlaylist() {
-  if (!musicList) return;
   musicList.innerHTML = '';
   const stopBtn = document.createElement('div'); stopBtn.className = 'music-item stop-btn'; stopBtn.textContent = uiT('stopMusic'); stopBtn.onclick = stopMusic; musicList.appendChild(stopBtn);
   const pauseBtn = document.createElement('div'); pauseBtn.className = 'music-item pause-btn'; pauseBtn.textContent = bgAudio.paused ? uiT('playMusic') : uiT('pauseMusic');
@@ -1538,11 +1320,10 @@ function renderPlaylist() {
   });
 }
 function stopMusic() { bgAudio.pause(); bgAudio.currentTime = 0; currentSongIndex = -1; renderPlaylist(); }
-if (bgAudio) {
-  bgAudio.addEventListener('ended', () => { if (playlist.length > 0) { currentSongIndex = (currentSongIndex + 1) % playlist.length; bgAudio.src = playlist[currentSongIndex].url; bgAudio.play(); renderPlaylist(); } });
-  bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('pause', renderPlaylist);
-}
+bgAudio.addEventListener('ended', () => { if (playlist.length > 0) { currentSongIndex = (currentSongIndex + 1) % playlist.length; bgAudio.src = playlist[currentSongIndex].url; bgAudio.play(); renderPlaylist(); } });
+bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('pause', renderPlaylist);
 
+// ===== Messenger Friends, Chat & Direct Call =====
 const FR_TEXT = {
   ar: { title: 'Messenger', myCode: 'كود الصداقة الخاص بك:', codePh: 'أدخل كود الصديق لإضافته', requests: 'طلبات الصداقة', list: 'المحادثات والأصدقاء', self: 'هذا كودك أنت 🙂', notfound: 'لا يوجد مستخدم بهذا الكود.', already: 'هذا الشخص صديقك بالفعل.', sent: '✅ تم إرسال طلب الصداقة.', empty: 'لا توجد محادثات بعد. أضف صديقاً بالكود بالأسفل للبدء.', accept: 'قبول', decline: 'رفض', rules: 'تعذر الوصول إلى قاعدة البيانات.', copied: 'تم نسخ الكود ✅', confirmRemove: 'حذف هذا الصديق؟', wait: 'جارٍ المزامنة...', ringing: 'جاري الاتصال بـ ', incomingVoice: 'مكالمة صوتية واردة...', incomingVideo: 'مكالمة فيديو واردة...', tapToChat: 'اضغط لفتح المحادثة' },
   fr: { title: 'Messenger', myCode: 'Votre code ami :', codePh: "Code d'un ami", requests: "Demandes d'ami", list: 'Discussions et amis', self: "C'est votre propre code 🙂", notfound: 'Aucun utilisateur avec ce code.', already: 'Déjà votre ami.', sent: '✅ Demande envoyée.', empty: 'Aucune discussion pour le moment.', accept: 'Accepter', decline: 'Refuser', rules: 'Base de données inaccessible.', copied: 'Code copié ✅', confirmRemove: 'Retirer cet ami ?', wait: 'Synchronisation...', ringing: 'Appel vers ', incomingVoice: 'Appel vocal entrant...', incomingVideo: 'Appel vidéo entrant...', tapToChat: 'Appuyez pour discuter' },
@@ -1552,52 +1333,39 @@ const frT = k => (FR_TEXT[currentAuthLang] || FR_TEXT.ar)[k];
 let friendsReady = false, friendsInitPromise = null, friendsUnsubs = [], myFriendCode = null;
 let friendsCache = [], requestsCache = [];
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
-let chTranslateEnabled = true, chStreamSession = null, chMicActive = false;
+let chTranslateEnabled = true, chRecorder = null, chStream = null, chChunks = [];
 
 const frMsgEl = $('frMsg');
-function setFrMsg(t) { if (frMsgEl) frMsgEl.textContent = t || ''; }
+function setFrMsg(t) { frMsgEl.textContent = t || ''; }
 function myDisplayName() { return (currentUser && (currentUser.displayName || (currentUser.email || 'user').split('@')[0])) || 'User'; }
-function genFriendCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  if (window.crypto && window.crypto.getRandomValues) {
-    const bytes = new Uint8Array(8);
-    window.crypto.getRandomValues(bytes);
-    return Array.from(bytes, b => alphabet[b % alphabet.length]).join('');
-  }
-  return Array.from({ length: 8 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
-}
+function genFriendCode() { const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const bytes = new Uint8Array(8); crypto.getRandomValues(bytes); return Array.from(bytes, b => alphabet[b % alphabet.length]).join(''); }
 function frErrText(e) { const c = e && e.code; if (c === 'permission-denied' || c === 'failed-precondition' || c === 'unavailable') return frT('rules'); return (e && e.message) || String(e); }
 
 function applyFriendsLang() {
-  if ($('frTitle')) $('frTitle').textContent = frT('title');
-  if ($('frMyCodeLabel')) $('frMyCodeLabel').textContent = frT('myCode');
-  if ($('frAddInput')) $('frAddInput').placeholder = frT('codePh');
-  if ($('frReqTitle')) $('frReqTitle').textContent = frT('requests');
-  if ($('frListTitle')) $('frListTitle').textContent = frT('list');
+  $('frTitle').textContent = frT('title');
+  $('frMyCodeLabel').textContent = frT('myCode');
+  $('frAddInput').placeholder = frT('codePh');
+  $('frReqTitle').textContent = frT('requests');
+  $('frListTitle').textContent = frT('list');
 }
 
 function renderFriendsUI() {
   const badge = $('friendsBadge');
-  if (badge) {
-    const totalUnread = currentUser ? Object.values(chatsByFriend).reduce((n, c) => n + (c['unread_' + currentUser.uid] || 0), 0) : 0;
-    const badgeCount = requestsCache.length + totalUnread;
-    badge.style.display = badgeCount ? 'block' : 'none';
-    badge.textContent = badgeCount;
-  }
+  const totalUnread = currentUser ? Object.values(chatsByFriend).reduce((n, c) => n + (c['unread_' + currentUser.uid] || 0), 0) : 0;
+  const badgeCount = requestsCache.length + totalUnread;
+  badge.style.display = badgeCount ? 'block' : 'none';
+  badge.textContent = badgeCount;
 
-  if ($('frRequestsBox')) $('frRequestsBox').style.display = requestsCache.length ? 'block' : 'none';
-  const reqEl = $('frRequests');
-  if (reqEl) {
-    reqEl.innerHTML = '';
-    requestsCache.forEach(r => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.06); border-radius:10px; padding:8px 10px;';
-      const n = document.createElement('span'); n.textContent = r.fromName || '?'; n.style.cssText = 'flex:1; font-size:13px; color:#fff;';
-      const bAcc = document.createElement('button'); bAcc.className = 'icon-pill-btn'; bAcc.style.background = '#10b981'; bAcc.textContent = frT('accept'); bAcc.onclick = () => acceptRequest(r);
-      const bDec = document.createElement('button'); bDec.className = 'icon-pill-btn'; bDec.style.background = '#475569'; bDec.textContent = frT('decline'); bDec.onclick = () => declineRequest(r);
-      row.append(n, bAcc, bDec); reqEl.appendChild(row);
-    });
-  }
+  $('frRequestsBox').style.display = requestsCache.length ? 'block' : 'none';
+  const reqEl = $('frRequests'); reqEl.innerHTML = '';
+  requestsCache.forEach(r => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.06); border-radius:10px; padding:8px 10px;';
+    const n = document.createElement('span'); n.textContent = r.fromName || '?'; n.style.cssText = 'flex:1; font-size:13px; color:#fff;';
+    const bAcc = document.createElement('button'); bAcc.className = 'icon-pill-btn'; bAcc.style.background = '#10b981'; bAcc.textContent = frT('accept'); bAcc.onclick = () => acceptRequest(r);
+    const bDec = document.createElement('button'); bDec.className = 'icon-pill-btn'; bDec.style.background = '#475569'; bDec.textContent = frT('decline'); bDec.onclick = () => declineRequest(r);
+    row.append(n, bAcc, bDec); reqEl.appendChild(row);
+  });
 
   const sortedFriends = [...friendsCache].sort((a, b) => {
     const la = (chatsByFriend[a.uid] && chatsByFriend[a.uid].lastAt) || 0;
@@ -1605,53 +1373,49 @@ function renderFriendsUI() {
     return lb - la;
   });
 
-  const listEl = $('frList');
-  if (listEl) {
-    listEl.innerHTML = '';
-    if (!sortedFriends.length) {
-      const e = document.createElement('div'); e.textContent = frT('empty');
-      e.style.cssText = 'font-size:13px; color:rgba(255,255,255,0.6); text-align:center; padding:26px 12px; line-height:1.6;';
-      listEl.appendChild(e);
-    }
-    sortedFriends.forEach(f => {
-      const item = document.createElement('div'); item.className = 'friend-item';
-      const av = document.createElement('div'); av.className = 'friend-avatar';
-      av.textContent = (f.name || '?').charAt(0).toUpperCase();
-      av.onclick = () => openChat(f);
-      av.style.cursor = 'pointer';
-
-      const ch = chatsByFriend[f.uid];
-      const un = (ch && currentUser) ? (ch['unread_' + currentUser.uid] || 0) : 0;
-
-      const info = document.createElement('div'); info.className = 'friend-info';
-      info.onclick = () => openChat(f);
-      const nm = document.createElement('div'); nm.className = 'friend-name';
-      nm.textContent = (f.name || '?') + (un ? ` (${un})` : '');
-      const sub = document.createElement('div'); sub.className = 'friend-sub';
-      sub.textContent = (ch && ch.lastMessage) ? ch.lastMessage : frT('tapToChat');
-      info.append(nm, sub);
-
-      const btnVoice = document.createElement('button'); btnVoice.className = 'icon-pill-btn';
-      btnVoice.style.background = '#10b981'; btnVoice.textContent = '📞';
-      btnVoice.onclick = () => callFriend(f, false);
-
-      const btnVideo = document.createElement('button'); btnVideo.className = 'icon-pill-btn';
-      btnVideo.style.background = '#3b82f6'; btnVideo.textContent = '📹';
-      btnVideo.onclick = () => callFriend(f, true);
-
-      const btnDel = document.createElement('button'); btnDel.className = 'icon-pill-btn';
-      btnDel.style.background = 'rgba(239,68,68,0.35)'; btnDel.textContent = '✕';
-      btnDel.onclick = () => removeFriend(f);
-
-      item.append(av, info, btnVoice, btnVideo, btnDel);
-      listEl.appendChild(item);
-    });
+  const listEl = $('frList'); listEl.innerHTML = '';
+  if (!sortedFriends.length) {
+    const e = document.createElement('div'); e.textContent = frT('empty');
+    e.style.cssText = 'font-size:13px; color:rgba(255,255,255,0.6); text-align:center; padding:26px 12px; line-height:1.6;';
+    listEl.appendChild(e);
   }
-  if (myFriendCode && $('frMyCode')) $('frMyCode').textContent = myFriendCode;
+  sortedFriends.forEach(f => {
+    const item = document.createElement('div'); item.className = 'friend-item';
+    const av = document.createElement('div'); av.className = 'friend-avatar';
+    av.textContent = (f.name || '?').charAt(0).toUpperCase();
+    av.onclick = () => openChat(f);
+    av.style.cursor = 'pointer';
+
+    const ch = chatsByFriend[f.uid];
+    const un = (ch && currentUser) ? (ch['unread_' + currentUser.uid] || 0) : 0;
+
+    const info = document.createElement('div'); info.className = 'friend-info';
+    info.onclick = () => openChat(f);
+    const nm = document.createElement('div'); nm.className = 'friend-name';
+    nm.textContent = (f.name || '?') + (un ? ` (${un})` : '');
+    const sub = document.createElement('div'); sub.className = 'friend-sub';
+    sub.textContent = (ch && ch.lastMessage) ? ch.lastMessage : frT('tapToChat');
+    info.append(nm, sub);
+
+    const btnVoice = document.createElement('button'); btnVoice.className = 'icon-pill-btn';
+    btnVoice.style.background = '#10b981'; btnVoice.textContent = '📞';
+    btnVoice.onclick = () => callFriend(f, false);
+
+    const btnVideo = document.createElement('button'); btnVideo.className = 'icon-pill-btn';
+    btnVideo.style.background = '#3b82f6'; btnVideo.textContent = '📹';
+    btnVideo.onclick = () => callFriend(f, true);
+
+    const btnDel = document.createElement('button'); btnDel.className = 'icon-pill-btn';
+    btnDel.style.background = 'rgba(239,68,68,0.35)'; btnDel.textContent = '✕';
+    btnDel.onclick = () => removeFriend(f);
+
+    item.append(av, info, btnVoice, btnVideo, btnDel);
+    listEl.appendChild(item);
+  });
+  if (myFriendCode) $('frMyCode').textContent = myFriendCode;
 }
 
 async function ensureMyCode() {
-  if (!db || !currentUser) return;
   const uref = db.collection('users').doc(currentUser.uid);
   const snap = await uref.get();
   if (snap.exists && snap.data().code) { myFriendCode = snap.data().code; return; }
@@ -1671,7 +1435,6 @@ async function ensureMyCode() {
 }
 
 function initFriends() {
-  if (!db || !currentUser) return Promise.resolve();
   if (friendsReady) return Promise.resolve();
   if (friendsInitPromise) return friendsInitPromise;
   friendsInitPromise = (async () => {
@@ -1714,26 +1477,13 @@ function initFriends() {
   return friendsInitPromise;
 }
 
-function stopChatContinuousMic() {
-  chMicActive = false;
-  if (chStreamSession) {
-    chStreamSession.active = false;
-    if (chStreamSession.stopWatch) { try { chStreamSession.stopWatch(); } catch (e) {} }
-    if (chStreamSession.pipeline) { try { chStreamSession.pipeline.stopAll(); } catch (e) {} }
-    chStreamSession = null;
-  }
-  if ($('chMicBtn')) $('chMicBtn').classList.remove('recording');
-  if ($('chStatus')) $('chStatus').textContent = '';
-}
-
 function teardownFriends() {
-  stopChatContinuousMic();
   friendsUnsubs.forEach(u => { try { u(); } catch (e) {} });
   friendsUnsubs = []; friendsReady = false; friendsInitPromise = null; myFriendCode = null;
   if (outgoingCallUnsub) { try { outgoingCallUnsub(); } catch (e) {} outgoingCallUnsub = null; }
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
   chatsByFriend = {}; chatOpenWith = null; chatMsgsCache = [];
-  if ($('chatOverlay')) $('chatOverlay').style.display = 'none';
+  $('chatOverlay').style.display = 'none';
   friendsCache = []; requestsCache = []; renderFriendsUI();
   hideIncomingCall();
 }
@@ -1773,7 +1523,7 @@ function showIncomingCall(call) {
 }
 function hideIncomingCall() {
   currentIncomingCall = null;
-  if (callOverlay) callOverlay.classList.remove('active');
+  callOverlay.classList.remove('active');
   stopRingtone();
 }
 
@@ -1844,8 +1594,8 @@ async function callFriend(friend, withVideo = false) {
     setFrMsg(frErrText(e));
   }
 }
-if ($('callAccept')) $('callAccept').addEventListener('click', acceptCall);
-if ($('callDecline')) $('callDecline').addEventListener('click', declineCall);
+$('callAccept').addEventListener('click', acceptCall);
+$('callDecline').addEventListener('click', declineCall);
 
 async function sendFriendRequest(raw) {
   const code = (raw || '').trim().toUpperCase(); if (!code) return;
@@ -1885,21 +1635,19 @@ async function removeFriend(f) {
   } catch (e) { setFrMsg(frErrText(e)); }
 }
 
-if ($('frAddBtn')) $('frAddBtn').addEventListener('click', () => sendFriendRequest($('frAddInput').value));
-if ($('frAddInput')) $('frAddInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendFriendRequest($('frAddInput').value); } });
-if ($('frCopyCode')) $('frCopyCode').addEventListener('click', () => {
+$('frAddBtn').addEventListener('click', () => sendFriendRequest($('frAddInput').value));
+$('frAddInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendFriendRequest($('frAddInput').value); } });
+$('frCopyCode').addEventListener('click', () => {
   if (!myFriendCode) return;
   navigator.clipboard.writeText(myFriendCode).then(() => setFrMsg(frT('copied'))).catch(() => alert(myFriendCode));
 });
 
+// ===== TTS & WebSocket =====
 async function speak(text, lang) {
   if (!text) return;
-  const targetEl = currentSpokenElement;
   stopAudio();
-  currentSpokenElement = targetEl;
-  if (currentSpokenElement) currentSpokenElement.classList.add('playing');
   const cleaned = cleanTextForTTS(text);
-  if (!cleaned) { stopAudio(); return; }
+  if (!cleaned) return;
   const myId = ++currentSpeechId;
   isBotTalking = true; setAvatarState(true);
 
@@ -1915,15 +1663,8 @@ async function speak(text, lang) {
       if (myId !== currentSpeechId) return;
       const blob = await res.blob(); const url = URL.createObjectURL(blob);
       currentAudio = new Audio(url);
-      const finishPlay = () => {
-        try { URL.revokeObjectURL(url); } catch (e) {}
-        if (myId === currentSpeechId) {
-          isBotTalking = false; setAvatarState(false); currentSpokenElement = null;
-          document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing'));
-        }
-      };
-      currentAudio.onended = finishPlay;
-      currentAudio.onerror = finishPlay;
+      currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing')); };
+      currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing')); };
       await currentAudio.play().catch(() => {});
       return;
     } catch (e) {
@@ -1937,18 +1678,18 @@ async function speak(text, lang) {
     try {
       const utt = new SpeechSynthesisUtterance(cleaned);
       utt.lang = localeFor(lang || 'ar');
-      utt.onend = () => { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing')); };
-      utt.onerror = () => { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing')); };
+      utt.onend = () => { isBotTalking = false; setAvatarState(false); };
+      utt.onerror = () => { isBotTalking = false; setAvatarState(false); };
       speechSynthesis.speak(utt);
-    } catch (e) { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; }
-  } else { isBotTalking = false; setAvatarState(false); currentSpokenElement = null; }
+    } catch (e) { isBotTalking = false; setAvatarState(false); }
+  } else { isBotTalking = false; setAvatarState(false); }
 }
 function stopAudio() {
   currentSpeechId++;
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
-  isBotTalking = false; setAvatarState(false); currentSpokenElement = null;
-  document.querySelectorAll('.playing').forEach(m => m.classList.remove('playing'));
+  isBotTalking = false; setAvatarState(false);
+  document.querySelectorAll('.msg.playing').forEach(m => m.classList.remove('playing'));
 }
 function setAvatarState(talking) {
   try {
@@ -2013,10 +1754,8 @@ async function handleWSMessage(msg) {
   }
   if (type === 'translated') {
     if (msg.is_mine) return;
-    if (msg.original) pushConversationContext(msg.from_lang || 'peer', msg.original);
     addMsg(msg.original || '', 'user-b', msg.from_lang || 'en');
     if (isTranslatorMode && msg.translated && msg.translated !== msg.original) {
-      pushConversationContext(msg.target_lang || myLang, msg.translated);
       addMsg('↳ ' + msg.translated, 'bot', msg.target_lang || myLang);
       if (!msg.no_tts) speak(msg.translated, msg.target_lang || myLang);
     }
@@ -2062,32 +1801,28 @@ async function connectRemote(roomCode, participantName, lang, isCaller, withVide
   _rtcInitiated = false; iceCandidatesQueue = [];
   callWithVideo = !!withVideo;
   isTranslatorMode = chTranslateEnabled;
-  if (roomCodeLabel) roomCodeLabel.textContent = peerName;
+  roomCodeLabel.textContent = peerName;
   setModeUI('remote');
   setStatus('...');
   connectWS(currentRoomCode);
-  if (isTranslatorMode) {
-    startManualTranslation();
-  }
 }
 
+// ===== 1-to-1 Messenger Chat =====
 function updateChTransUI() {
   const btn = $('chTransToggle');
   if (!btn) return;
   btn.textContent = chTranslateEnabled ? '🌐 ON' : '🌐 OFF';
   btn.classList.toggle('active', chTranslateEnabled);
-  if ($('chLang')) $('chLang').style.display = chTranslateEnabled ? 'inline-block' : 'none';
-  if ($('chSubStatus')) $('chSubStatus').textContent = chTranslateEnabled ? uiT('chatTransActive') : uiT('chatSameLang');
+  $('chLang').style.display = chTranslateEnabled ? 'inline-block' : 'none';
+  $('chSubStatus').textContent = chTranslateEnabled ? uiT('chatTransActive') : uiT('chatSameLang');
 }
-if ($('chTransToggle')) $('chTransToggle').addEventListener('click', () => {
+$('chTransToggle').addEventListener('click', () => {
   chTranslateEnabled = !chTranslateEnabled;
   updateChTransUI();
 });
 
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
-  stopChatContinuousMic();
-  recentConversationContext = [];
   chatOpenWith = friend; chatMsgsCache = [];
   $('chName').textContent = friend.name || '?';
   $('chLang').value = myLang || 'ar';
@@ -2099,16 +1834,13 @@ async function openChat(friend) {
   chatUnsub = db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'asc').limit(100)
     .onSnapshot(snap => {
       chatMsgsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      recentConversationContext = chatMsgsCache.slice(-8).map(m => `${m.fromName || m.from}: ${(m.text || '').slice(0, 240)}`);
       renderChatMsgs(); $('chStatus').textContent = '';
       try { db.collection('chats').doc(chatId).set({ ['unread_' + currentUser.uid]: 0 }, { merge: true }); } catch (e) {}
     }, err => { $('chStatus').textContent = '⚠️ ' + (err.message || ''); });
 }
 
 function renderChatMsgs() {
-  const box = $('chMsgs');
-  if (!box) return;
-  box.innerHTML = '';
+  const box = $('chMsgs'); box.innerHTML = '';
   chatMsgsCache.forEach(m => {
     const mine = m.from === currentUser.uid;
     const div = document.createElement('div');
@@ -2122,7 +1854,7 @@ function renderChatMsgs() {
     div.addEventListener('click', () => {
       const toSpeak = (m.translated && m.translated !== m.text) ? m.translated : m.text;
       const spLang = (m.translated && m.translated !== m.text) ? (m.targetLang || myLang) : (m.fromLang || myLang);
-      toggleSpeakElement(div, toSpeak, spLang);
+      speak(toSpeak, spLang);
     });
     box.appendChild(div);
   });
@@ -2135,7 +1867,6 @@ async function sendChatMessage(overrideText = null) {
   const targetLang = $('chLang').value || 'en';
   if (overrideText === null) $('chInput').value = '';
   let translated = '';
-  const ctxText = getConversationContextString();
 
   if (chTranslateEnabled && targetLang !== myLang) {
     $('chStatus').textContent = '...';
@@ -2145,7 +1876,7 @@ async function sendChatMessage(overrideText = null) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: 'Translate from ' + transcribeHintFor(myLang) + ' to clear, natural ' + langNameFor(targetLang) + ' without forcing dialect back in spoken output, using the conversation context only to disambiguate meaning without inventing words. Output ONLY the translation.' + (ctxText ? '\nContext:\n' + ctxText : '') },
+            { role: 'system', content: 'Translate from ' + langNameFor(myLang) + ' to ' + langNameFor(targetLang) + '. Output ONLY the translation.' },
             { role: 'user', content: text }
           ],
           is_translation: true
@@ -2157,7 +1888,6 @@ async function sendChatMessage(overrideText = null) {
   }
 
   try {
-    pushConversationContext(myDisplayName(), text);
     const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
     const now = Date.now();
     await db.collection('chats').doc(chatId).collection('messages').add({
@@ -2168,41 +1898,57 @@ async function sendChatMessage(overrideText = null) {
       lastMessage: text, lastAt: now,
       ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
     }, { merge: true });
-    if ($('chStatus').textContent === '...') $('chStatus').textContent = '';
+    $('chStatus').textContent = '';
   } catch (e) { $('chStatus').textContent = '⚠️ ' + (e.message || ''); }
 }
 
-if ($('chMicBtn')) $('chMicBtn').addEventListener('click', async () => {
-  if (chMicActive) {
-    stopChatContinuousMic();
+$('chMicBtn').addEventListener('click', async () => {
+  if (chRecorder && chRecorder.state === 'recording') {
+    chRecorder.stop();
+    $('chMicBtn').classList.remove('recording');
     return;
   }
   try {
-    const pipeline = await createNearFieldAudioPipeline();
-    const session = { active: true, pipeline, currentRecorder: null, stopWatch: null };
-    chStreamSession = session;
-    chMicActive = true;
+    chStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    chRecorder = new MediaRecorder(chStream, { mimeType });
+    chChunks = [];
+    const startTs = Date.now();
+    chRecorder.ondataavailable = e => { if (e.data.size > 0) chChunks.push(e.data); };
+    chRecorder.onstop = async () => {
+      if (chStream) chStream.getTracks().forEach(t => t.stop());
+      const dur = Date.now() - startTs;
+      if (dur < 700 || !chChunks.length) return;
+      $('chStatus').textContent = '...';
+      const fd = new FormData();
+      fd.append('file', new Blob(chChunks, { type: mimeType }), 'audio.webm');
+      fd.append('language', myLang);
+      fd.append('target_lang', myLang);
+      fd.append('duration_ms', String(dur));
+      try {
+        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: fd });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.original && data.original.length > 1) {
+            await sendChatMessage(data.original);
+            return;
+          }
+        }
+      } catch (e) {}
+      $('chStatus').textContent = '';
+    };
+    chRecorder.start(500);
     $('chMicBtn').classList.add('recording');
-    $('chStatus').textContent = '🎤 ⚡';
-
-    attachContinuousChunkLoop(session, async (blob, mimeType, dur) => {
-      if (!session.active || !chMicActive) return;
-      await dispatchFastAudioBatch(blob, mimeType, dur, myLang, $('chLang').value || myLang, async (orig) => {
-        if (!session.active || !chMicActive) return;
-        await sendChatMessage(orig);
-      });
-    });
+    $('chStatus').textContent = '🎤 ...';
   } catch (e) {
-    stopChatContinuousMic();
     $('chStatus').textContent = '⚠️';
   }
 });
 
-if ($('chVoiceCallBtn')) $('chVoiceCallBtn').addEventListener('click', () => { if (chatOpenWith) callFriend(chatOpenWith, false); });
-if ($('chVideoCallBtn')) $('chVideoCallBtn').addEventListener('click', () => { if (chatOpenWith) callFriend(chatOpenWith, true); });
+$('chVoiceCallBtn').addEventListener('click', () => { if (chatOpenWith) callFriend(chatOpenWith, false); });
+$('chVideoCallBtn').addEventListener('click', () => { if (chatOpenWith) callFriend(chatOpenWith, true); });
 
 if ($('chBack')) $('chBack').addEventListener('click', () => {
-  stopChatContinuousMic();
   $('chatOverlay').style.display = 'none';
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
   chatOpenWith = null;
@@ -2211,6 +1957,8 @@ if ($('chSend')) $('chSend').addEventListener('click', () => sendChatMessage());
 if ($('chInput')) $('chInput').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
 });
+
+changeAuthLang(localStorage.getItem('authLang') || 'ar');
 </script>
 </body>
 </html>
