@@ -419,6 +419,8 @@ const auth = firebase.auth();
 const db = firebase.firestore();
 
 let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
+let sessionAuthenticated = false;
+let presenceHeartbeatTimer = null;
 
 const AUTH_TRANS = {
   'ar': { loginTitle: 'تسجيل الدخول', registerTitle: 'إنشاء حساب جديد', email: 'البريد الإلكتروني', pass: 'كلمة المرور', btnLogin: 'دخول', btnRegister: 'تسجيل', toggleToReg: 'إنشاء حساب جديد', toggleToLogin: 'لديك حساب بالفعل؟ سجل دخولك', or: 'أو', google: 'تسجيل الدخول بواسطة Google', github: 'تسجيل الدخول بواسطة GitHub', twitter: 'تسجيل الدخول بواسطة X' },
@@ -596,32 +598,101 @@ function changeAuthLang(lang) {
 }
 function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
 function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
+
+function updateUserCallPresence(isReady = true) {
+  if (!currentUser || !db) return;
+  const isBackground = document.hidden;
+  db.collection('users').doc(currentUser.uid).set({
+    name: myDisplayName(),
+    callReady: !!isReady,
+    isOnline: !isBackground,
+    lastSeen: Date.now()
+  }, { merge: true }).catch(() => {});
+}
+
+function startPresenceHeartbeat() {
+  stopPresenceHeartbeat();
+  updateUserCallPresence(true);
+  presenceHeartbeatTimer = setInterval(() => {
+    if (currentUser && sessionAuthenticated) {
+      updateUserCallPresence(true);
+    }
+  }, 25000);
+}
+
+function stopPresenceHeartbeat() {
+  if (presenceHeartbeatTimer) {
+    clearInterval(presenceHeartbeatTimer);
+    presenceHeartbeatTimer = null;
+  }
+}
+
 function handleEmailAuth() {
   const email = document.getElementById('authEmail').value;
   const password = document.getElementById('authPassword').value;
   if (!email || !password) return showAuthError("Please fill all fields");
   showAuthError(""); document.getElementById('authSubmitBtn').textContent = "...";
-  if (isLoginMode) auth.signInWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
-  else auth.createUserWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
+  if (isLoginMode) {
+    auth.signInWithEmailAndPassword(email, password)
+      .then(() => { sessionAuthenticated = true; })
+      .catch(err => { sessionAuthenticated = false; showAuthError(err.message); changeAuthLang(currentAuthLang); });
+  } else {
+    auth.createUserWithEmailAndPassword(email, password)
+      .then(() => { sessionAuthenticated = true; })
+      .catch(err => { sessionAuthenticated = false; showAuthError(err.message); changeAuthLang(currentAuthLang); });
+  }
 }
-function loginWithGoogle() { auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()).catch(err => showAuthError(err.message)); }
-function loginWithGithub() { auth.signInWithRedirect(new firebase.auth.GithubAuthProvider()).catch(err => showAuthError(err.message)); }
-function loginWithTwitter() { auth.signInWithRedirect(new firebase.auth.TwitterAuthProvider()).catch(err => showAuthError(err.message)); }
-function logoutUser() { auth.signOut().then(() => window.location.reload()); }
-auth.getRedirectResult().catch((e) => showAuthError(e.message));
+function loginWithGoogle() {
+  sessionAuthenticated = true;
+  auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()).catch(err => { sessionAuthenticated = false; showAuthError(err.message); });
+}
+function loginWithGithub() {
+  sessionAuthenticated = true;
+  auth.signInWithRedirect(new firebase.auth.GithubAuthProvider()).catch(err => { sessionAuthenticated = false; showAuthError(err.message); });
+}
+function loginWithTwitter() {
+  sessionAuthenticated = true;
+  auth.signInWithRedirect(new firebase.auth.TwitterAuthProvider()).catch(err => { sessionAuthenticated = false; showAuthError(err.message); });
+}
+function logoutUser() {
+  sessionAuthenticated = false;
+  stopPresenceHeartbeat();
+  auth.signOut().then(() => window.location.reload());
+}
+
+function showStagedAuthScreen() {
+  const authOverlay = document.getElementById('authOverlay');
+  const landingOverlay = document.getElementById('landingOverlay');
+  currentUser = null;
+  stopPresenceHeartbeat();
+  if (authOverlay) authOverlay.style.display = 'flex';
+  if (landingOverlay) landingOverlay.style.display = 'none';
+  teardownFriends();
+}
+
+auth.getRedirectResult().then((res) => {
+  if (res && res.user) sessionAuthenticated = true;
+}).catch((e) => showAuthError(e.message));
+
 auth.onAuthStateChanged(user => {
   const authOverlay = document.getElementById('authOverlay');
   const landingOverlay = document.getElementById('landingOverlay');
-  if (user) {
+  if (user && sessionAuthenticated) {
     currentUser = user;
     authOverlay.style.display = 'none';
     landingOverlay.style.display = 'flex';
+    startPresenceHeartbeat();
     initFriends().catch(() => {});
   } else {
-    currentUser = null;
-    authOverlay.style.display = 'flex';
-    landingOverlay.style.display = 'none';
-    teardownFriends();
+    showStagedAuthScreen();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!currentUser || !sessionAuthenticated) return;
+  updateUserCallPresence(true);
+  if (!document.hidden && appMode === 'remote' && shouldReconnect && currentRoomCode && (!ws || ws.readyState !== WebSocket.OPEN)) {
+    connectWS(currentRoomCode);
   }
 });
 
@@ -733,7 +804,7 @@ function resetStatus() {
   }
 }
 function setBusy(busy) { isSending = busy; sendBtn.disabled = busy || isCompressing; }
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c])); }
 
 function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
@@ -1418,7 +1489,11 @@ function renderFriendsUI() {
 async function ensureMyCode() {
   const uref = db.collection('users').doc(currentUser.uid);
   const snap = await uref.get();
-  if (snap.exists && snap.data().code) { myFriendCode = snap.data().code; return; }
+  if (snap.exists && snap.data().code) {
+    myFriendCode = snap.data().code;
+    await uref.set({ name: myDisplayName(), callReady: true, isOnline: !document.hidden, lastSeen: Date.now() }, { merge: true });
+    return;
+  }
   for (let i = 0; i < 5; i++) {
     const code = genFriendCode(); const cref = db.collection('codes').doc(code);
     try {
@@ -1426,7 +1501,7 @@ async function ensureMyCode() {
         const c = await tx.get(cref);
         if (c.exists) throw new Error('taken');
         tx.set(cref, { uid: currentUser.uid, name: myDisplayName() });
-        tx.set(uref, { code, name: myDisplayName() }, { merge: true });
+        tx.set(uref, { code, name: myDisplayName(), callReady: true, isOnline: !document.hidden, lastSeen: Date.now() }, { merge: true });
       });
       myFriendCode = code; return;
     } catch (e) { if (e.message !== 'taken') throw e; }
