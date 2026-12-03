@@ -9,85 +9,192 @@
       --bg: #0f172a;
       --card: #1e293b;
       --primary: #3b82f6;
+      --success: #10b981;
       --danger: #ef4444;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0; font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--text);
-      display: flex; flex-direction: column; height: 100dvh;
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
     }
     header {
-      padding: 12px 16px; background: var(--card);
-      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px;
+      background: var(--card);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       border-bottom: 1px solid #334155;
     }
-    header h1 { margin: 0; font-size: 1.1rem; }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1rem;
+      white-space: nowrap;
+    }
     select, button {
-      font-family: inherit; border: none; border-radius: 10px;
-      padding: 10px 14px; font-size: 0.95rem; cursor: pointer;
+      font-family: inherit;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 0.9rem;
+      cursor: pointer;
       touch-action: manipulation;
     }
-    select { background: #334155; color: var(--text); }
+    select {
+      background: #334155;
+      color: var(--text);
+      max-width: 145px;
+    }
+    .icon-btn {
+      background: #334155;
+      color: var(--text);
+      min-width: 40px;
+      font-weight: bold;
+    }
     #chat-box {
-      flex: 1; overflow-y: auto; padding: 16px;
-      display: flex; flex-direction: column; gap: 12px;
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
     .msg {
-      max-width: 85%; padding: 12px 14px; border-radius: 14px;
-      line-height: 1.5; word-wrap: break-word; position: relative;
+      max-width: 86%;
+      padding: 11px 14px;
+      border-radius: 14px;
+      line-height: 1.5;
+      word-wrap: break-word;
     }
-    .msg.user { background: var(--primary); align-self: flex-start; border-bottom-right-radius: 4px; }
-    .msg.raw { font-size: 0.78rem; color: #cbd5e1; margin-top: 6px; border-top: 1px solid rgba(255,255,255,0.2); padding-top: 4px; }
-    .status { text-align: center; font-size: 0.85rem; color: var(--muted); padding: 4px; }
+    .msg.user {
+      background: var(--primary);
+      align-self: flex-start;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.raw {
+      font-size: 0.78rem;
+      color: #e2e8f0;
+      margin-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      padding-top: 4px;
+    }
+    .msg img {
+      max-width: 100%;
+      border-radius: 10px;
+      margin-top: 6px;
+      display: block;
+    }
+    .status {
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+      padding: 5px 8px;
+      min-height: 24px;
+    }
     .controls {
-      padding: 10px; background: var(--card); display: flex; gap: 8px;
-      align-items: center; border-top: 1px solid #334155;
+      padding: 10px;
+      background: var(--card);
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      border-top: 1px solid #334155;
     }
     #text-input {
-      flex: 1; background: #0f172a; color: var(--text); border: 1px solid #334155;
-      border-radius: 10px; padding: 12px; font-size: 1rem; outline: none;
+      flex: 1;
+      min-width: 0;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 11px;
+      font-size: 0.98rem;
+      outline: none;
     }
-    #mic-btn { background: #10b981; color: #fff; font-weight: bold; min-width: 52px; }
-    #mic-btn.recording { background: var(--danger); animation: pulse 1s infinite; }
-    #send-btn { background: var(--primary); color: #fff; font-weight: bold; }
-    #clear-btn { background: #475569; color: #fff; padding: 8px 10px; font-size: 0.8rem; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+    #camera-btn {
+      background: #475569;
+      color: #fff;
+      min-width: 44px;
+    }
+    #mic-btn {
+      background: var(--success);
+      color: #fff;
+      font-weight: bold;
+      min-width: 46px;
+    }
+    #mic-btn.recording {
+      background: var(--danger);
+      animation: pulse 1s infinite;
+    }
+    #send-btn {
+      background: var(--primary);
+      color: #fff;
+      font-weight: bold;
+    }
+    #clear-btn {
+      background: #475569;
+      color: #fff;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
   </style>
 </head>
 <body>
 
 <header>
-  <h1>Chat-Core السياقي</h1>
-  <div style="display:flex; gap:6px; align-items:center;">
+  <div class="header-right">
+    <button id="back-btn" class="icon-btn" type="button" title="رجوع">↩</button>
+    <h1>Chat-Core</h1>
+  </div>
+  <div class="header-left">
     <select id="target-lang">
-      <option value="same">تصحيح نفس اللهجة/اللغة</option>
-      <option value="العربية الفصحى">تحويل إلى الفصحى</option>
-      <option value="Français">ترجمة للفرنسية</option>
-      <option value="English">ترجمة للإنجليزية</option>
+      <option value="same">تصحيح السياق</option>
+      <option value="العربية الفصحى">إلى الفصحى</option>
+      <option value="Français">ترجمة فرنسية</option>
+      <option value="English">ترجمة إنجليزية</option>
     </select>
     <button id="clear-btn" type="button">مسح</button>
   </div>
 </header>
 
 <div id="chat-box"></div>
-<div id="status" class="status">جاهز للتحدث أو الكتابة</div>
+<div id="status" class="status">جاهز للتحدث أو الكتابة أو التصوير</div>
 
 <div class="controls">
-  <button id="mic-btn" type="button">🎙️</button>
+  <input id="camera-input" type="file" accept="image/*" capture="environment" style="display:none" />
+  <button id="camera-btn" type="button" title="الكاميرا">📷</button>
+  <button id="mic-btn" type="button" title="الميكروفون">🎙️</button>
   <input id="text-input" type="text" placeholder="اكتب رسالتك هنا..." />
   <button id="send-btn" type="button">إرسال</button>
 </div>
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {
-  // ضع رابط خادمك هنا (مثلاً http://127.0.0.1:8000 أو رابط الاستضافة)
-  const API_BASE = window.location.origin.includes("http") ? window.location.origin : "http://127.0.0.1:8000";
+  const API_BASE = "https://chat-core-tts.onrender.com";
 
   const chatBox = document.getElementById("chat-box");
   const statusEl = document.getElementById("status");
+  const backBtn = document.getElementById("back-btn");
+  const cameraBtn = document.getElementById("camera-btn");
+  const cameraInput = document.getElementById("camera-input");
   const micBtn = document.getElementById("mic-btn");
   const sendBtn = document.getElementById("send-btn");
   const clearBtn = document.getElementById("clear-btn");
@@ -101,14 +208,27 @@ document.addEventListener("DOMContentLoaded", () => {
   let maxVolumeDetected = 0;
   let audioContext = null;
 
-  function addMessage(correctedText, rawText = "") {
-    if (!correctedText) return;
-    messageHistory.push(correctedText);
-    if (messageHistory.length > 10) messageHistory.shift();
+  function addMessage(correctedText, rawText = "", imageSrc = "") {
+    if (!correctedText && !imageSrc) return;
+    if (correctedText) {
+      messageHistory.push(correctedText);
+      if (messageHistory.length > 10) messageHistory.shift();
+    }
 
     const div = document.createElement("div");
     div.className = "msg user";
-    div.textContent = correctedText;
+    if (correctedText) {
+      const txtNode = document.createElement("div");
+      txtNode.textContent = correctedText;
+      div.appendChild(txtNode);
+    }
+
+    if (imageSrc) {
+      const img = document.createElement("img");
+      img.src = imageSrc;
+      img.alt = "صورة مرفقة";
+      div.appendChild(img);
+    }
 
     if (rawText && rawText !== correctedText) {
       const sub = document.createElement("div");
@@ -121,7 +241,6 @@ document.addEventListener("DOMContentLoaded", () => {
     chatBox.scrollTop = chatBox.scrollHeight;
   }
 
-  // فحص مستوى الصوت الفعلي لمنع إرسال الصمت والهلوسة
   function monitorVolume(stream) {
     maxVolumeDetected = 0;
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -171,7 +290,6 @@ document.addEventListener("DOMContentLoaded", () => {
         stream.getTracks().forEach(t => t.stop());
         if (audioContext) { audioContext.close(); audioContext = null; }
 
-        // تجاهل التسجيل إذا كان صامتاً (أقل من عتبة الصوت)
         if (maxVolumeDetected < 8) {
           statusEl.textContent = "لم يتم التقاط صوت واضح (تم تجاهل الصمت)";
           return;
@@ -185,6 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
           const res = await fetch(`${API_BASE}/transcribe`, { method: "POST", body: formData });
+          if (!res.ok) throw new Error("HTTP " + res.status);
           const data = await res.json();
           if (data.text) {
             addMessage(data.text, data.raw);
@@ -193,7 +312,7 @@ document.addEventListener("DOMContentLoaded", () => {
             statusEl.textContent = "لم يتم التعرف على كلام مفهوم";
           }
         } catch (err) {
-          statusEl.textContent = "خطأ في الاتصال بالخادم";
+          statusEl.textContent = "تعذر الاتصال بالخادم (تحقق من تشغيل Render و CORS)";
         }
       };
 
@@ -224,18 +343,45 @@ document.addEventListener("DOMContentLoaded", () => {
           target_lang: targetLangEl.value
         })
       });
+      if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       addMessage(data.text || raw, raw);
       statusEl.textContent = "جاهز";
     } catch (err) {
       addMessage(raw);
-      statusEl.textContent = "تم الإرسال محلياً (تعذر الاتصال بالخادم)";
+      statusEl.textContent = "تعذر الاتصال بالخادم (تم الإرسال محلياً)";
     }
   }
 
+  backBtn.addEventListener("click", () => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      statusEl.textContent = "أنت في الصفحة الرئيسية";
+    }
+  });
+
+  cameraBtn.addEventListener("click", () => {
+    cameraInput.click();
+  });
+
+  cameraInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      addMessage("تم إرفاق صورة", "", reader.result);
+      statusEl.textContent = "تمت إضافة الصورة";
+    };
+    reader.readAsDataURL(file);
+    cameraInput.value = "";
+  });
+
   micBtn.addEventListener("click", toggleRecording);
   sendBtn.addEventListener("click", sendTextMessage);
-  textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendTextMessage(); });
+  textInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendTextMessage();
+  });
   clearBtn.addEventListener("click", () => {
     chatBox.innerHTML = "";
     messageHistory = [];
