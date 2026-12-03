@@ -24,8 +24,51 @@ app.add_middleware(
 
 client = Groq(api_key=os.environ.get("GROQ_API_KEY", "").strip())
 
-VISION_MODEL = "qwen/qwen3.8-27b"
-TEXT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_TEXT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_VISION_MODEL = "qwen/qwen3.8-27b"
+
+_cached_models: tuple[str, str] | None = None
+
+def get_active_groq_models() -> tuple[str, str]:
+    global _cached_models
+    if _cached_models is not None:
+        return _cached_models
+    try:
+        models_resp = client.models.list()
+        available_ids = [m.id for m in (models_resp.data or []) if getattr(m, "id", None)]
+        if not available_ids:
+            return DEFAULT_TEXT_MODEL, DEFAULT_VISION_MODEL
+
+        text_candidates = [
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3-32b",
+            "gemma2-9b-it",
+            "deepseek-r1-distill-llama-70b",
+        ]
+        chosen_text = next((m for m in text_candidates if m in available_ids), None)
+        if not chosen_text:
+            chosen_text = next(
+                (
+                    m for m in available_ids
+                    if "whisper" not in m.lower()
+                    and "guard" not in m.lower()
+                    and "playai" not in m.lower()
+                ),
+                DEFAULT_TEXT_MODEL
+            )
+
+        vision_candidates = [
+            "qwen/qwen3.8-27b",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "meta-llama/llama-4-maverick-17b-128e-instruct",
+        ]
+        chosen_vision = next((m for m in vision_candidates if m in available_ids), chosen_text)
+
+        _cached_models = (chosen_text, chosen_vision)
+        return _cached_models
+    except Exception:
+        return DEFAULT_TEXT_MODEL, DEFAULT_VISION_MODEL
 
 LANG_NAMES = {
     "ar": "Arabic", "fr": "French", "en": "English", "de": "German",
@@ -81,7 +124,6 @@ def looks_like_noise_for_lang(text: str, source_lang: str) -> bool:
     t = (text or "").strip()
     if len(t) < 2:
         return True
-    # إذا كان المتحدث مختاراً العربية، وكامل النص حروف لاتينية خاصة مثل æ/ø/å أو حروف مبعثرة قصيرة جداً
     if source_lang == "ar":
         has_arabic = bool(re.search(r"[\u0600-\u06FF]", t))
         has_nordic_glitch = bool(re.search(r"[æøåÆØÅðþÐÞ]", t))
@@ -93,6 +135,7 @@ def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: s
     if not raw_text or len(raw_text.strip()) < 1:
         return "", ""
 
+    text_model, _ = get_active_groq_models()
     ctx_str = get_session_context(session_id)
     src_name = LANG_NAMES.get(source_lang, source_lang)
     tgt_name = LANG_NAMES.get(target_lang, target_lang)
@@ -116,7 +159,7 @@ def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: s
 
     try:
         comp = client.chat.completions.create(
-            model=TEXT_MODEL,
+            model=text_model,
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt}
@@ -154,6 +197,7 @@ async def chat_endpoint(payload: ChatPayload):
         raise HTTPException(status_code=500, detail="GROQ_API_KEY غير مضبوط في Render")
 
     try:
+        text_model, vision_model = get_active_groq_models()
         msgs = list(payload.messages)
         ctx = get_session_context(payload.session_id)
 
@@ -169,13 +213,12 @@ async def chat_endpoint(payload: ChatPayload):
         if payload.is_vision:
             try:
                 completion = client.chat.completions.create(
-                    model=VISION_MODEL,
+                    model=vision_model,
                     messages=msgs,
                     temperature=0.3,
                     max_tokens=1000
                 )
             except Exception:
-                # مسار بديل في حال لم يكن نموذج الرؤية متاحاً في حساب معين
                 fallback_msgs = []
                 for m in msgs:
                     c = m.get("content")
@@ -185,14 +228,14 @@ async def chat_endpoint(payload: ChatPayload):
                     else:
                         fallback_msgs.append(m)
                 completion = client.chat.completions.create(
-                    model=TEXT_MODEL,
+                    model=text_model,
                     messages=fallback_msgs,
                     temperature=0.3,
                     max_tokens=800
                 )
         else:
             completion = client.chat.completions.create(
-                model=TEXT_MODEL,
+                model=text_model,
                 messages=msgs,
                 temperature=0.3,
                 max_tokens=900
