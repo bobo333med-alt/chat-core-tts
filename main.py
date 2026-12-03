@@ -24,51 +24,122 @@ app.add_middleware(
 
 client = Groq(api_key=os.environ.get("GROQ_API_KEY", "").strip())
 
-DEFAULT_TEXT_MODEL = "llama-3.3-70b-versatile"
-DEFAULT_VISION_MODEL = "qwen/qwen3.8-27b"
+TEXT_FALLBACKS = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "qwen/qwen3-32b",
+    "gemma2-9b-it",
+]
 
-_cached_models: tuple[str, str] | None = None
+VISION_FALLBACKS = [
+    "qwen/qwen3.8-27b",
+    "meta-llama/llama-4-scout-17b-16e-instruct",
+    "meta-llama/llama-4-maverick-17b-128e-instruct",
+]
 
-def get_active_groq_models() -> tuple[str, str]:
-    global _cached_models
-    if _cached_models is not None:
-        return _cached_models
+_cached_available_ids: list[str] | None = None
+
+def get_available_models(force_refresh: bool = False) -> list[str]:
+    global _cached_available_ids
+    if _cached_available_ids is not None and not force_refresh:
+        return _cached_available_ids
     try:
-        models_resp = client.models.list()
-        available_ids = [m.id for m in (models_resp.data or []) if getattr(m, "id", None)]
-        if not available_ids:
-            return DEFAULT_TEXT_MODEL, DEFAULT_VISION_MODEL
-
-        text_candidates = [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "qwen/qwen3-32b",
-            "gemma2-9b-it",
-            "deepseek-r1-distill-llama-70b",
-        ]
-        chosen_text = next((m for m in text_candidates if m in available_ids), None)
-        if not chosen_text:
-            chosen_text = next(
-                (
-                    m for m in available_ids
-                    if "whisper" not in m.lower()
-                    and "guard" not in m.lower()
-                    and "playai" not in m.lower()
-                ),
-                DEFAULT_TEXT_MODEL
-            )
-
-        vision_candidates = [
-            "qwen/qwen3.8-27b",
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "meta-llama/llama-4-maverick-17b-128e-instruct",
-        ]
-        chosen_vision = next((m for m in vision_candidates if m in available_ids), chosen_text)
-
-        _cached_models = (chosen_text, chosen_vision)
-        return _cached_models
+        resp = client.models.list()
+        ids = [m.id for m in (resp.data or []) if getattr(m, "id", None)]
+        if ids:
+            _cached_available_ids = ids
+            return ids
     except Exception:
-        return DEFAULT_TEXT_MODEL, DEFAULT_VISION_MODEL
+        pass
+    return _cached_available_ids or []
+
+def get_text_model_chain() -> list[str]:
+    avail = get_available_models()
+    ordered = []
+    for m in TEXT_FALLBACKS:
+        if not avail or m in avail:
+            ordered.append(m)
+    if avail:
+        for m in avail:
+            low = m.lower()
+            if (
+                m not in ordered
+                and "whisper" not in low
+                and "guard" not in low
+                and "playai" not in low
+                and "tts" not in low
+            ):
+                ordered.append(m)
+    return ordered or TEXT_FALLBACKS
+
+def get_vision_model_chain() -> list[str]:
+    avail = get_available_models()
+    ordered = []
+    for m in VISION_FALLBACKS:
+        if not avail or m in avail:
+            ordered.append(m)
+    return ordered
+
+def strip_images_from_messages(messages: List[dict]) -> List[dict]:
+    cleaned = []
+    for m in messages:
+        role = m.get("role", "user")
+        content = m.get("content", "")
+        if isinstance(content, list):
+            parts = []
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "text" and item.get("text"):
+                    parts.append(item["text"])
+            cleaned.append({
+                "role": role,
+                "content": "\n".join(parts) if parts else "تم إرفاق صورة، أجب بناءً على السياق المتاح."
+            })
+        else:
+            cleaned.append({"role": role, "content": str(content)})
+    return cleaned
+
+def run_chat_with_fallback(messages: List[dict], is_vision: bool = False, temperature: float = 0.3, max_tokens: int = 900, json_mode: bool = False) -> str:
+    last_err = None
+
+    if is_vision:
+        for v_model in get_vision_model_chain():
+            try:
+                kwargs = {
+                    "model": v_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                }
+                if json_mode:
+                    kwargs["response_format"] = {"type": "json_object"}
+                comp = client.chat.completions.create(**kwargs)
+                txt = (comp.choices[0].message.content or "").strip()
+                if txt:
+                    return txt
+            except Exception as e:
+                last_err = e
+                get_available_models(force_refresh=True)
+
+    text_msgs = strip_images_from_messages(messages) if is_vision else messages
+    for t_model in get_text_model_chain():
+        try:
+            kwargs = {
+                "model": t_model,
+                "messages": text_msgs,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            if json_mode:
+                kwargs["response_format"] = {"type": "json_object"}
+            comp = client.chat.completions.create(**kwargs)
+            txt = (comp.choices[0].message.content or "").strip()
+            if txt:
+                return txt
+        except Exception as e:
+            last_err = e
+            get_available_models(force_refresh=True)
+
+    raise RuntimeError(str(last_err) if last_err else "تعذر الحصول على رد من نماذج Groq")
 
 LANG_NAMES = {
     "ar": "Arabic", "fr": "French", "en": "English", "de": "German",
@@ -135,7 +206,6 @@ def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: s
     if not raw_text or len(raw_text.strip()) < 1:
         return "", ""
 
-    text_model, _ = get_active_groq_models()
     ctx_str = get_session_context(session_id)
     src_name = LANG_NAMES.get(source_lang, source_lang)
     tgt_name = LANG_NAMES.get(target_lang, target_lang)
@@ -158,17 +228,17 @@ def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: s
     )
 
     try:
-        comp = client.chat.completions.create(
-            model=text_model,
+        content = run_chat_with_fallback(
             messages=[
                 {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": user_prompt}
+                {"role": "user", "content": user_prompt},
             ],
+            is_vision=False,
             temperature=0.2,
             max_tokens=600,
-            response_format={"type": "json_object"}
+            json_mode=True,
         )
-        parsed = json.loads(comp.choices[0].message.content)
+        parsed = json.loads(content)
         corrected = (parsed.get("corrected") or raw_text).strip()
         translated = (parsed.get("translated") or "").strip()
         if not translate or source_lang == target_lang:
@@ -197,7 +267,6 @@ async def chat_endpoint(payload: ChatPayload):
         raise HTTPException(status_code=500, detail="GROQ_API_KEY غير مضبوط في Render")
 
     try:
-        text_model, vision_model = get_active_groq_models()
         msgs = list(payload.messages)
         ctx = get_session_context(payload.session_id)
 
@@ -210,38 +279,13 @@ async def chat_endpoint(payload: ChatPayload):
                     f"- Recent context:\n{ctx}"
                 )
 
-        if payload.is_vision:
-            try:
-                completion = client.chat.completions.create(
-                    model=vision_model,
-                    messages=msgs,
-                    temperature=0.3,
-                    max_tokens=1000
-                )
-            except Exception:
-                fallback_msgs = []
-                for m in msgs:
-                    c = m.get("content")
-                    if isinstance(c, list):
-                        text_parts = [item.get("text", "") for item in c if isinstance(item, dict) and item.get("type") == "text"]
-                        fallback_msgs.append({"role": m.get("role"), "content": "\n".join(text_parts) or "Image attached."})
-                    else:
-                        fallback_msgs.append(m)
-                completion = client.chat.completions.create(
-                    model=text_model,
-                    messages=fallback_msgs,
-                    temperature=0.3,
-                    max_tokens=800
-                )
-        else:
-            completion = client.chat.completions.create(
-                model=text_model,
-                messages=msgs,
-                temperature=0.3,
-                max_tokens=900
-            )
-
-        reply = (completion.choices[0].message.content or "").strip()
+        reply = run_chat_with_fallback(
+            messages=msgs,
+            is_vision=payload.is_vision,
+            temperature=0.3,
+            max_tokens=900,
+            json_mode=False,
+        )
 
         last_user = msgs[-1].get("content") if msgs else ""
         if isinstance(last_user, str):
