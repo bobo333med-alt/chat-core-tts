@@ -1,9 +1,10 @@
 import os
 import io
+import re
 import json
 import random
 import string
-from typing import List, Optional, Any
+from typing import List
 from fastapi import FastAPI, UploadFile, File, Form, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -21,7 +22,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
+client = Groq(api_key=os.environ.get("GROQ_API_KEY", "").strip())
+
+VISION_MODEL = "qwen/qwen3.8-27b"
+TEXT_MODEL = "llama-3.3-70b-versatile"
 
 LANG_NAMES = {
     "ar": "Arabic", "fr": "French", "en": "English", "de": "German",
@@ -53,10 +57,9 @@ DEFAULT_VOICES = {
 
 DIALECT_HINT = (
     "محادثة باللهجة التونسية والعربية العامية مع كلمات فرنسية: "
-    "عسلامة، شنوة، باهي، يعطيك الصحة، مريقل، برشا، توا، علاش، كيفاش، فما، شكون، d'accord، ça va، problème."
+    "عسلامة، شنوة، باهي، يعطيك الصحة، مريقل، برشا، توا، علاش، كيفاش، فما، شكون، مسا الخير، لاباس، d'accord، ça va."
 )
 
-# تخزين سياق آخر الرسائل لكل جلسة
 session_histories: dict[str, list[str]] = {}
 rooms: dict[str, list[dict]] = {}
 
@@ -64,15 +67,27 @@ def get_session_context(session_id: str) -> str:
     hist = session_histories.get(session_id, [])
     if not hist:
         return "لا يوجد سياق سابق."
-    return "\n".join(f"- {h}" for h in hist[-4:])
+    return "\n".join(f"- {h}" for h in hist[-5:])
 
 def save_session_context(session_id: str, text: str):
     if not session_id or not text:
         return
     hist = session_histories.setdefault(session_id, [])
     hist.append(text.strip())
-    if len(hist) > 8:
+    if len(hist) > 10:
         del hist[0]
+
+def looks_like_noise_for_lang(text: str, source_lang: str) -> bool:
+    t = (text or "").strip()
+    if len(t) < 2:
+        return True
+    # إذا كان المتحدث مختاراً العربية، وكامل النص حروف لاتينية خاصة مثل æ/ø/å أو حروف مبعثرة قصيرة جداً
+    if source_lang == "ar":
+        has_arabic = bool(re.search(r"[\u0600-\u06FF]", t))
+        has_nordic_glitch = bool(re.search(r"[æøåÆØÅðþÐÞ]", t))
+        if has_nordic_glitch and not has_arabic:
+            return True
+    return False
 
 def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: str, session_id: str = "default", translate: bool = True) -> tuple[str, str]:
     if not raw_text or len(raw_text.strip()) < 1:
@@ -83,37 +98,39 @@ def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: s
     tgt_name = LANG_NAMES.get(target_lang, target_lang)
 
     sys_prompt = (
-        "أنت خبير لغوي متخصص في فهم اللهجات العربية (خاصة التونسية والمغاربية والمشرقية) وتداخلها مع الفرنسية والإنجليزية.\n"
+        "أنت خبير لغوي وترجمة فورية متخصص في اللهجات العربية (التونسية، المغاربية، المشرقية، المصرية) وتداخلها مع الفرنسية والإنجليزية.\n"
         "مهمتك:\n"
-        "1. اقرأ سياق المحادثة السابقة لفهم الموضوع.\n"
-        "2. صحح النص الخام الملتقط من الصوت أو الكتابة السريعة (أصلح الكلمات الممسوخة أو الأخطاء الإملائية الناتجة عن النطق العامي) مع الحفاظ على المعنى الحقيقي.\n"
-        f"3. إذا كان المطلوب الترجمة (translate={translate} و {source_lang} != {target_lang})، ترجم المعنى الحقيقي بطلاقة وطبيعية إلى {tgt_name}.\n"
-        "أرجع النتيجة بصيغة JSON فقط بهذا الشكل الدقيق دون أي نص إضافي:\n"
-        '{"corrected": "النص المصحح بنفس لغة المتحدث", "translated": "النص المترجم للغة الهدف"}'
+        "1. اقرأ سياق المحادثة السابقة لفهم المعنى المقصود.\n"
+        "2. صحح النص الخام الملتقط من الصوت أو الكتابة (أصلح الأخطاء الصوتية أو الإملائية الناتجة عن اللهجة العامية مثل 'مسا الخير' أو الكلمات الدارجة).\n"
+        f"3. إذا كان المطلوب الترجمة (translate={translate} و {source_lang} != {target_lang})، ترجم المعنى الحقيقي بوضوح وطلاقة إلى {tgt_name} (لا تترك النص كما هو بل ترجمه فعلاً إلى {tgt_name}).\n"
+        "أرجع JSON فقط بهذا الشكل:\n"
+        '{"corrected": "النص المصحح", "translated": "الترجمة الكاملة إلى لغة الهدف"}'
     )
 
     user_prompt = (
-        f"سياق آخر رسائل المحادثة:\n{ctx_str}\n\n"
-        f"لغة المتحدث: {src_name} ({source_lang})\n"
+        f"سياق المحادثة:\n{ctx_str}\n\n"
+        f"لغة المصدر: {src_name} ({source_lang})\n"
         f"لغة الهدف: {tgt_name} ({target_lang})\n"
         f"النص الخام: {raw_text}"
     )
 
     try:
         comp = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=TEXT_MODEL,
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt}
             ],
             temperature=0.2,
-            max_tokens=500,
+            max_tokens=600,
             response_format={"type": "json_object"}
         )
         parsed = json.loads(comp.choices[0].message.content)
         corrected = (parsed.get("corrected") or raw_text).strip()
         translated = (parsed.get("translated") or "").strip()
         if not translate or source_lang == target_lang:
+            translated = corrected
+        elif not translated:
             translated = corrected
         save_session_context(session_id, corrected)
         return corrected, translated
@@ -140,26 +157,49 @@ async def chat_endpoint(payload: ChatPayload):
         msgs = list(payload.messages)
         ctx = get_session_context(payload.session_id)
 
-        # حقن السياق وفهم اللهجات في رسالة النظام
         if msgs and msgs[0].get("role") == "system":
-            msgs[0]["content"] += (
-                f"\n\nImportant context rules:\n"
-                f"- Understand Tunisian and Arabic dialects mixed with French/English accurately based on conversation context.\n"
-                f"- Fix any speech-to-text typos or dialectal spelling variations naturally.\n"
-                f"- Recent conversation context:\n{ctx}"
+            if isinstance(msgs[0].get("content"), str):
+                msgs[0]["content"] += (
+                    f"\n\nContext rules:\n"
+                    f"- Understand Arabic dialects (Tunisian/Maghrebi/MSA) mixed with French/English using conversation history.\n"
+                    f"- Always provide a genuine translation into the requested target language.\n"
+                    f"- Recent context:\n{ctx}"
+                )
+
+        if payload.is_vision:
+            try:
+                completion = client.chat.completions.create(
+                    model=VISION_MODEL,
+                    messages=msgs,
+                    temperature=0.3,
+                    max_tokens=1000
+                )
+            except Exception:
+                # مسار بديل في حال لم يكن نموذج الرؤية متاحاً في حساب معين
+                fallback_msgs = []
+                for m in msgs:
+                    c = m.get("content")
+                    if isinstance(c, list):
+                        text_parts = [item.get("text", "") for item in c if isinstance(item, dict) and item.get("type") == "text"]
+                        fallback_msgs.append({"role": m.get("role"), "content": "\n".join(text_parts) or "Image attached."})
+                    else:
+                        fallback_msgs.append(m)
+                completion = client.chat.completions.create(
+                    model=TEXT_MODEL,
+                    messages=fallback_msgs,
+                    temperature=0.3,
+                    max_tokens=800
+                )
+        else:
+            completion = client.chat.completions.create(
+                model=TEXT_MODEL,
+                messages=msgs,
+                temperature=0.3,
+                max_tokens=900
             )
 
-        model_name = "meta-llama/llama-4-scout-17b-16e-instruct" if payload.is_vision else "llama-3.3-70b-versatile"
-
-        completion = client.chat.completions.create(
-            model=model_name,
-            messages=msgs,
-            temperature=0.3,
-            max_tokens=900
-        )
         reply = (completion.choices[0].message.content or "").strip()
 
-        # حفظ آخر رسالة نصية في سياق الجلسة
         last_user = msgs[-1].get("content") if msgs else ""
         if isinstance(last_user, str):
             save_session_context(payload.session_id, last_user)
@@ -202,6 +242,9 @@ async def transcribe_endpoint(
 
         hallucinations = ["اشتركوا في القناة", "ترجمة نانسي", "شكراً للمشاهدة", "Subtitles by", "Amara.org"]
         if not raw_text or any(h.lower() in raw_text.lower() for h in hallucinations):
+            return {"original": "", "translated": ""}
+
+        if looks_like_noise_for_lang(raw_text, language):
             return {"original": "", "translated": ""}
 
         corrected, translated = contextual_fix_and_translate(
