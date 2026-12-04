@@ -1,18 +1,30 @@
 import os
 import io
-import re
 import json
-import random
-import string
-from typing import List
-from fastapi import FastAPI, UploadFile, File, Form, WebSocket, WebSocketDisconnect, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from groq import Groq
-import edge_tts
+import uuid
+import asyncio
+import tempfile
+import subprocess
+from typing import Any, Dict, List, Optional, Tuple
 
-app = FastAPI()
+import httpx
+import edge_tts
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel
+
+try:
+    from groq import AsyncGroq
+except Exception:
+    AsyncGroq = None
+
+try:
+    from livekit import api as livekit_api
+except Exception:
+    livekit_api = None
+
+app = FastAPI(title="Chat-Core API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,417 +34,813 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-client = Groq(api_key=os.environ.get("GROQ_API_KEY", "").strip())
 
-TEXT_FALLBACKS = [
+def _parse_keys(raw_multi: str, single_fallback: str = "") -> List[str]:
+    keys: List[str] = []
+    for source in (raw_multi, single_fallback):
+        if not source:
+            continue
+        for part in source.replace("\n", ",").replace(";", ",").split(","):
+            k = part.strip().strip('"').strip("'")
+            if k and k not in keys:
+                keys.append(k)
+    return keys
+
+
+GROQ_KEYS: List[str] = _parse_keys(
+    os.getenv("GROQ_API_KEYS", ""),
+    os.getenv("GROQ_API_KEY", ""),
+)
+OPENROUTER_KEYS: List[str] = _parse_keys(
+    os.getenv("OPENROUTER_API_KEYS", ""),
+    os.getenv("OPENROUTER_API_KEY", ""),
+)
+LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "").strip()
+LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "").strip()
+LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "").strip()
+OXEN_API_KEY: str = os.getenv("OXEN_API_KEY", "").strip()
+
+TEXT_MODELS: List[str] = [
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
-    "qwen/qwen3-32b",
     "gemma2-9b-it",
 ]
 
-VISION_FALLBACKS = [
-    "qwen/qwen3.8-27b",
+VISION_MODELS: List[str] = [
     "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
+    "llama-3.2-11b-vision-instruct",
 ]
 
-_cached_available_ids: list[str] | None = None
+OPENROUTER_TEXT_MODELS: List[str] = [
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "google/gemma-3-27b-it:free",
+    "qwen/qwen2.5-vl-72b-instruct:free",
+]
 
-def get_available_models(force_refresh: bool = False) -> list[str]:
-    global _cached_available_ids
-    if _cached_available_ids is not None and not force_refresh:
-        return _cached_available_ids
-    try:
-        resp = client.models.list()
-        ids = [m.id for m in (resp.data or []) if getattr(m, "id", None)]
-        if ids:
-            _cached_available_ids = ids
-            return ids
-    except Exception:
-        pass
-    return _cached_available_ids or []
+VOICE_MAP: Dict[str, Dict[str, str]] = {
+    "ar": {
+        "woman": "ar-TN-ReemNeural",
+        "man": "ar-TN-HediNeural",
+        "girl": "ar-SA-ZariyahNeural",
+        "child": "ar-EG-SalmaNeural",
+    },
+    "fr": {
+        "woman": "fr-FR-DeniseNeural",
+        "man": "fr-FR-HenriNeural",
+        "girl": "fr-FR-EloiseNeural",
+        "child": "fr-CA-SylvieNeural",
+    },
+    "en": {
+        "woman": "en-US-JennyNeural",
+        "man": "en-US-GuyNeural",
+        "girl": "en-US-AriaNeural",
+        "child": "en-US-AnaNeural",
+    },
+}
 
-def get_text_model_chain() -> list[str]:
-    avail = get_available_models()
-    ordered = []
-    for m in TEXT_FALLBACKS:
-        if not avail or m in avail:
-            ordered.append(m)
-    if avail:
-        for m in avail:
-            low = m.lower()
-            if (
-                m not in ordered
-                and "whisper" not in low
-                and "guard" not in low
-                and "playai" not in low
-                and "tts" not in low
-            ):
-                ordered.append(m)
-    return ordered or TEXT_FALLBACKS
+LANG_NAMES: Dict[str, str] = {
+    "ar": "Arabic (including Tunisian/Maghrebi understanding)",
+    "fr": "French",
+    "en": "English",
+    "es": "Spanish",
+    "de": "German",
+    "it": "Italian",
+    "tr": "Turkish",
+}
 
-def get_vision_model_chain() -> list[str]:
-    avail = get_available_models()
-    ordered = []
-    for m in VISION_FALLBACKS:
-        if not avail or m in avail:
-            ordered.append(m)
-    return ordered
+SESSIONS: Dict[str, List[Dict[str, Any]]] = {}
+ROOMS: Dict[str, Dict[str, WebSocket]] = {}
 
-def strip_images_from_messages(messages: List[dict]) -> List[dict]:
-    cleaned = []
+_key_rr_index = 0
+_or_key_rr_index = 0
+
+
+def _next_groq_key() -> Optional[str]:
+    global _key_rr_index
+    if not GROQ_KEYS:
+        return None
+    key = GROQ_KEYS[_key_rr_index % len(GROQ_KEYS)]
+    _key_rr_index += 1
+    return key
+
+
+def _next_openrouter_key() -> Optional[str]:
+    global _or_key_rr_index
+    if not OPENROUTER_KEYS:
+        return None
+    key = OPENROUTER_KEYS[_or_key_rr_index % len(OPENROUTER_KEYS)]
+    _or_key_rr_index += 1
+    return key
+
+
+def _resolve_voice(lang: str = "ar", gender: str = "woman") -> str:
+    code = (lang or "ar").lower()[:2]
+    g = (gender or "woman").lower()
+    lang_voices = VOICE_MAP.get(code, VOICE_MAP["ar"])
+    return lang_voices.get(g, lang_voices["woman"])
+
+
+def _lang_label(code: Optional[str]) -> str:
+    if not code:
+        return "the requested target language"
+    return LANG_NAMES.get(code.lower()[:2], code)
+
+
+def _normalize_messages(raw_messages: Any, user_message: Optional[str] = None) -> List[Dict[str, Any]]:
+    normalized: List[Dict[str, Any]] = []
+    if isinstance(raw_messages, list):
+        for item in raw_messages:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role", "user")
+            if role not in ("system", "user", "assistant"):
+                role = "user"
+            content = item.get("content", "")
+            if isinstance(content, list):
+                cleaned_parts = []
+                for p in content:
+                    if isinstance(p, dict) and p.get("type") in ("text", "image_url"):
+                        cleaned_parts.append(p)
+                if cleaned_parts:
+                    normalized.append({"role": role, "content": cleaned_parts})
+            elif isinstance(content, str) and content.strip():
+                normalized.append({"role": role, "content": content.strip()})
+    if user_message and str(user_message).strip():
+        normalized.append({"role": "user", "content": str(user_message).strip()})
+    return normalized
+
+
+def _strip_images_from_messages(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
     for m in messages:
-        role = m.get("role", "user")
-        content = m.get("content", "")
-        if isinstance(content, list):
-            parts = []
-            for item in content:
-                if isinstance(item, dict) and item.get("type") == "text" and item.get("text"):
-                    parts.append(item["text"])
-            cleaned.append({
-                "role": role,
-                "content": "\n".join(parts) if parts else "تم إرفاق صورة، أجب بناءً على السياق المتاح."
-            })
+        c = m.get("content")
+        if isinstance(c, list):
+            texts = [p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text" and p.get("text")]
+            joined = "\n".join(texts).strip() or "[Image attached]"
+            out.append({"role": m["role"], "content": joined})
         else:
-            cleaned.append({"role": role, "content": str(content)})
-    return cleaned
+            out.append(m)
+    return out
 
-def run_chat_with_fallback(messages: List[dict], is_vision: bool = False, temperature: float = 0.3, max_tokens: int = 900, json_mode: bool = False) -> str:
-    last_err = None
 
-    if is_vision:
-        for v_model in get_vision_model_chain():
-            try:
-                kwargs = {
-                    "model": v_model,
-                    "messages": messages,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                }
-                if json_mode:
-                    kwargs["response_format"] = {"type": "json_object"}
-                comp = client.chat.completions.create(**kwargs)
-                txt = (comp.choices[0].message.content or "").strip()
-                if txt:
-                    return txt
-            except Exception as e:
-                last_err = e
-                get_available_models(force_refresh=True)
-
-    text_msgs = strip_images_from_messages(messages) if is_vision else messages
-    for t_model in get_text_model_chain():
-        try:
-            kwargs = {
-                "model": t_model,
-                "messages": text_msgs,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-            if json_mode:
-                kwargs["response_format"] = {"type": "json_object"}
-            comp = client.chat.completions.create(**kwargs)
-            txt = (comp.choices[0].message.content or "").strip()
-            if txt:
-                return txt
-        except Exception as e:
-            last_err = e
-            get_available_models(force_refresh=True)
-
-    raise RuntimeError(str(last_err) if last_err else "تعذر الحصول على رد من نماذج Groq")
-
-LANG_NAMES = {
-    "ar": "Arabic", "fr": "French", "en": "English", "de": "German",
-    "tr": "Turkish", "it": "Italian", "zh": "Chinese", "ru": "Russian",
-    "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "no": "Norwegian"
-}
-
-EDGE_VOICES = {
-    ("ar", "man"): "ar-TN-HediNeural",
-    ("ar", "woman"): "ar-TN-ReemNeural",
-    ("ar", "girl"): "ar-EG-SalmaNeural",
-    ("ar", "child"): "ar-EG-SalmaNeural",
-    ("fr", "man"): "fr-FR-HenriNeural",
-    ("fr", "woman"): "fr-FR-DeniseNeural",
-    ("fr", "girl"): "fr-FR-EloiseNeural",
-    ("fr", "child"): "fr-FR-EloiseNeural",
-    ("en", "man"): "en-US-GuyNeural",
-    ("en", "woman"): "en-US-JennyNeural",
-    ("en", "girl"): "en-US-AnaNeural",
-    ("en", "child"): "en-US-AnaNeural",
-}
-
-DEFAULT_VOICES = {
-    "ar": "ar-TN-ReemNeural", "fr": "fr-FR-DeniseNeural", "en": "en-US-JennyNeural",
-    "de": "de-DE-KatjaNeural", "tr": "tr-TR-EmelNeural", "it": "it-IT-ElsaNeural",
-    "zh": "zh-CN-XiaoxiaoNeural", "ru": "ru-RU-SvetlanaNeural", "es": "es-ES-ElviraNeural",
-    "pt": "pt-PT-RaquelNeural", "nl": "nl-NL-ColetteNeural", "no": "nb-NO-PernilleNeural"
-}
-
-DIALECT_HINT = (
-    "محادثة باللهجة التونسية والعربية العامية مع كلمات فرنسية: "
-    "عسلامة، شنوة، باهي، يعطيك الصحة، مريقل، برشا، توا، علاش، كيفاش، فما، شكون، مسا الخير، لاباس، d'accord، ça va."
-)
-
-session_histories: dict[str, list[str]] = {}
-rooms: dict[str, list[dict]] = {}
-
-def get_session_context(session_id: str) -> str:
-    hist = session_histories.get(session_id, [])
-    if not hist:
-        return "لا يوجد سياق سابق."
-    return "\n".join(f"- {h}" for h in hist[-5:])
-
-def save_session_context(session_id: str, text: str):
-    if not session_id or not text:
-        return
-    hist = session_histories.setdefault(session_id, [])
-    hist.append(text.strip())
-    if len(hist) > 10:
-        del hist[0]
-
-def looks_like_noise_for_lang(text: str, source_lang: str) -> bool:
-    t = (text or "").strip()
-    if len(t) < 2:
-        return True
-    if source_lang == "ar":
-        has_arabic = bool(re.search(r"[\u0600-\u06FF]", t))
-        has_nordic_glitch = bool(re.search(r"[æøåÆØÅðþÐÞ]", t))
-        if has_nordic_glitch and not has_arabic:
-            return True
+def _has_image(messages: List[Dict[str, Any]]) -> bool:
+    for m in messages:
+        c = m.get("content")
+        if isinstance(c, list):
+            for p in c:
+                if isinstance(p, dict) and p.get("type") == "image_url":
+                    return True
     return False
 
-def contextual_fix_and_translate(raw_text: str, source_lang: str, target_lang: str, session_id: str = "default", translate: bool = True) -> tuple[str, str]:
-    if not raw_text or len(raw_text.strip()) < 1:
-        return "", ""
 
-    ctx_str = get_session_context(session_id)
-    src_name = LANG_NAMES.get(source_lang, source_lang)
-    tgt_name = LANG_NAMES.get(target_lang, target_lang)
+async def _call_groq_chat(
+    api_key: str,
+    model: str,
+    messages: List[Dict[str, Any]],
+    temperature: float = 0.25,
+    max_tokens: int = 900,
+    timeout_sec: float = 18.0,
+) -> str:
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=timeout_sec) as client:
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers=headers,
+            json=payload,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Groq {model} HTTP {resp.status_code}: {resp.text[:240]}")
+        data = resp.json()
+        choices = data.get("choices") or []
+        if not choices:
+            raise RuntimeError(f"Groq {model} returned empty choices")
+        content = (choices[0].get("message") or {}).get("content") or ""
+        if not content.strip():
+            raise RuntimeError(f"Groq {model} returned empty content")
+        return content.strip()
 
+
+async def _call_openrouter_chat(
+    api_key: str,
+    model: str,
+    messages: List[Dict[str, Any]],
+    temperature: float = 0.25,
+    max_tokens: int = 900,
+    timeout_sec: float = 20.0,
+) -> str:
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://chat-core-tts.onrender.com",
+        "X-Title": "Chat-Core",
+    }
+    async with httpx.AsyncClient(timeout=timeout_sec) as client:
+        resp = await client.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers=headers,
+            json=payload,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"OpenRouter {model} HTTP {resp.status_code}: {resp.text[:240]}")
+        data = resp.json()
+        choices = data.get("choices") or []
+        if not choices:
+            raise RuntimeError(f"OpenRouter {model} returned empty choices")
+        content = (choices[0].get("message") or {}).get("content") or ""
+        if not content.strip():
+            raise RuntimeError(f"OpenRouter {model} returned empty content")
+        return content.strip()
+
+
+async def _run_chat_with_fallback(
+    messages: List[Dict[str, Any]],
+    is_vision: bool,
+    temperature: float = 0.25,
+    max_tokens: int = 900,
+) -> Tuple[str, str]:
+    errors: List[str] = []
+    models_to_try = VISION_MODELS if is_vision else TEXT_MODELS
+
+    # 1. Try Groq keys & models
+    key_attempts = max(1, len(GROQ_KEYS))
+    for _ in range(key_attempts):
+        g_key = _next_groq_key()
+        if not g_key:
+            break
+        for model in models_to_try:
+            try:
+                reply = await _call_groq_chat(
+                    api_key=g_key,
+                    model=model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout_sec=16.0 if not is_vision else 22.0,
+                )
+                return reply, f"groq/{model}"
+            except Exception as exc:
+                errors.append(str(exc))
+
+    # 2. If vision failed on Groq, try stripping image and falling back to text models
+    if is_vision:
+        text_only_msgs = _strip_images_from_messages(messages)
+        for _ in range(key_attempts):
+            g_key = _next_groq_key()
+            if not g_key:
+                break
+            for t_model in TEXT_MODELS[:2]:
+                try:
+                    reply = await _call_groq_chat(
+                        api_key=g_key,
+                        model=t_model,
+                        messages=text_only_msgs,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        timeout_sec=14.0,
+                    )
+                    return reply, f"groq/{t_model}-text-fallback"
+                except Exception as exc:
+                    errors.append(str(exc))
+
+    # 3. Try OpenRouter backup if configured
+    or_attempts = max(1, len(OPENROUTER_KEYS))
+    or_msgs = messages if is_vision else _strip_images_from_messages(messages)
+    for _ in range(or_attempts):
+        or_key = _next_openrouter_key()
+        if not or_key:
+            break
+        for or_model in OPENROUTER_TEXT_MODELS:
+            try:
+                reply = await _call_openrouter_chat(
+                    api_key=or_key,
+                    model=or_model,
+                    messages=or_msgs,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout_sec=18.0,
+                )
+                return reply, f"openrouter/{or_model}"
+            except Exception as exc:
+                errors.append(str(exc))
+
+    raise HTTPException(
+        status_code=503,
+        detail="All chat/translation providers are currently busy or unavailable. " + (" | ".join(errors[-3:])),
+    )
+
+
+def _is_likely_hallucination_or_noise(text: str, audio_bytes_len: int) -> bool:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    # Very tiny audio payload (< 4.5 KB) with common whisper silence hallucinations
+    lower = cleaned.lower()
+    hallucination_phrases = {
+        "you", "thank you", "thanks", "thank you for watching", "thanks for watching",
+        "subscribe", "subtitles by", "amara.org", "مشاهدة ممتعة", "ترجمة", "شكرا", "شكراً",
+        "...", "…", ".", "bye", "bye-bye", "hmm", "uh", "um",
+    }
+    if audio_bytes_len < 5500 and lower in hallucination_phrases:
+        return True
+    if len(cleaned) <= 2 and lower not in {"ok", "no", "hi", "لا", "اه", "إي"}:
+        return True
+    return False
+
+
+async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language: Optional[str] = None) -> str:
+    if not GROQ_KEYS:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEYS is not configured")
+
+    prompt_hint = (
+        "Tunisian and Maghrebi Arabic dialect, Modern Standard Arabic, French, and English speech. "
+        "Transcribe accurately only what is spoken. Do not invent words during silence or noise."
+    )
+
+    last_err: Optional[Exception] = None
+    for _ in range(max(1, len(GROQ_KEYS))):
+        key = _next_groq_key()
+        if not key:
+            break
+        try:
+            files = {
+                "file": (filename or "audio.webm", audio_bytes, "application/octet-stream"),
+            }
+            data: Dict[str, Any] = {
+                "model": "whisper-large-v3-turbo",
+                "prompt": prompt_hint,
+                "temperature": "0.0",
+                "response_format": "json",
+            }
+            if language and language.lower() != "auto":
+                data["language"] = language.lower()[:2]
+
+            headers = {"Authorization": f"Bearer {key}"}
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers=headers,
+                    data=data,
+                    files=files,
+                )
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"Whisper HTTP {resp.status_code}: {resp.text[:220]}")
+                result = resp.json()
+                transcript = (result.get("text") or "").strip()
+                return transcript
+        except Exception as exc:
+            last_err = exc
+
+    raise HTTPException(status_code=502, detail=f"Transcription failed: {last_err}")
+
+
+async def _faithful_polish_transcript(raw_text: str, source_lang: Optional[str] = None) -> str:
+    """Fix obvious typos/dialect spelling without adding new facts or hallucinating."""
+    if not raw_text or len(raw_text.strip()) < 2:
+        return raw_text.strip()
     sys_prompt = (
-        "أنت خبير لغوي وترجمة فورية متخصص في اللهجات العربية (التونسية، المغاربية، المشرقية، المصرية) وتداخلها مع الفرنسية والإنجليزية.\n"
-        "مهمتك:\n"
-        "1. اقرأ سياق المحادثة السابقة لفهم المعنى المقصود.\n"
-        "2. صحح النص الخام الملتقط من الصوت أو الكتابة (أصلح الأخطاء الصوتية أو الإملائية الناتجة عن اللهجة العامية مثل 'مسا الخير' أو الكلمات الدارجة).\n"
-        f"3. إذا كان المطلوب الترجمة (translate={translate} و {source_lang} != {target_lang})، ترجم المعنى الحقيقي بوضوح وطلاقة إلى {tgt_name} (لا تترك النص كما هو بل ترجمه فعلاً إلى {tgt_name}).\n"
-        "أرجع JSON فقط بهذا الشكل:\n"
-        '{"corrected": "النص المصحح", "translated": "الترجمة الكاملة إلى لغة الهدف"}'
+        "You are a strict speech transcript cleaner. "
+        "Fix obvious spelling/orthographic errors or mixed Tunisian/French/Arabic word boundaries while keeping 100% of the speaker's exact meaning and words. "
+        "NEVER add new sentences, answers, guesses, or extra explanations. Output ONLY the cleaned transcript."
     )
-
-    user_prompt = (
-        f"سياق المحادثة:\n{ctx_str}\n\n"
-        f"لغة المصدر: {src_name} ({source_lang})\n"
-        f"لغة الهدف: {tgt_name} ({target_lang})\n"
-        f"النص الخام: {raw_text}"
-    )
-
+    user_prompt = f"Source hint: {source_lang or 'auto'}\nRaw transcript: {raw_text}"
     try:
-        content = run_chat_with_fallback(
+        cleaned, _ = await _run_chat_with_fallback(
             messages=[
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
             ],
             is_vision=False,
-            temperature=0.2,
-            max_tokens=600,
-            json_mode=True,
+            temperature=0.0,
+            max_tokens=300,
         )
-        parsed = json.loads(content)
-        corrected = (parsed.get("corrected") or raw_text).strip()
-        translated = (parsed.get("translated") or "").strip()
-        if not translate or source_lang == target_lang:
-            translated = corrected
-        elif not translated:
-            translated = corrected
-        save_session_context(session_id, corrected)
-        return corrected, translated
+        # Guard against model refusing or over-expanding
+        if len(cleaned) > max(120, len(raw_text) * 2 + 40):
+            return raw_text.strip()
+        return cleaned.strip()
     except Exception:
-        save_session_context(session_id, raw_text)
-        return raw_text, raw_text
+        return raw_text.strip()
+
+
+async def _translate_text_strict(text: str, target_lang: str, source_lang: Optional[str] = None) -> str:
+    if not text.strip():
+        return ""
+    target_label = _lang_label(target_lang)
+    source_label = _lang_label(source_lang) if source_lang and source_lang != "auto" else "detected language"
+    sys_prompt = (
+        f"You are a professional translator. Translate the input from {source_label} completely into {target_label}. "
+        f"Every single sentence and phrase MUST be rendered in {target_label}. "
+        f"Do NOT leave untranslated sentences in the source language unless it is a proper name/brand. "
+        f"Do NOT add commentary, notes, or prefixes. Output ONLY the translated text."
+    )
+    reply, _ = await _run_chat_with_fallback(
+        messages=[
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": text.strip()},
+        ],
+        is_vision=False,
+        temperature=0.2,
+        max_tokens=1200,
+    )
+    return reply.strip()
+
+
+async def _translate_image_full(
+    image_data_url: str,
+    target_lang: str,
+    user_note: Optional[str] = None,
+) -> str:
+    """Translate ALL visible text and describe visual content completely in target_lang."""
+    target_label = _lang_label(target_lang)
+    instruction = (
+        f"Analyze this image and translate EVERY visible word, label, caption, and text inside the image completely into {target_label}. "
+        f"Also describe key visual details in {target_label}. "
+        f"CRITICAL RULE: Write the ENTIRE output in {target_label} only. Do NOT leave chunks in the original language mixed half-and-half. "
+        f"Format cleanly with:\n"
+        f"1) Full Translation ({target_label})\n"
+        f"2) Visual Summary ({target_label})"
+    )
+    if user_note and user_note.strip():
+        instruction += f"\nAdditional user instruction: {user_note.strip()}"
+
+    messages: List[Dict[str, Any]] = [
+        {
+            "role": "system",
+            "content": (
+                f"You are an exact multimodal translator. Your entire response MUST be written in {target_label}."
+            ),
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": instruction},
+                {"type": "image_url", "image_url": {"url": image_data_url}},
+            ],
+        },
+    ]
+    reply, _ = await _run_chat_with_fallback(
+        messages=messages,
+        is_vision=True,
+        temperature=0.2,
+        max_tokens=1400,
+    )
+    return reply.strip()
+
+
+def _extract_audio_from_video_bytes(video_bytes: bytes, suffix: str = ".mp4") -> Optional[bytes]:
+    """Extract mono 16kHz WAV audio from video using ffmpeg if available."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        in_path = os.path.join(tmpdir, f"input{suffix if suffix.startswith('.') else '.mp4'}")
+        out_path = os.path.join(tmpdir, "audio.wav")
+        with open(in_path, "wb") as f:
+            f.write(video_bytes)
+
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            in_path,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "wav",
+            out_path,
+        ]
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
+            if proc.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 500:
+                with open(out_path, "rb") as af:
+                    return af.read()
+        except Exception:
+            return None
+    return None
+
+
+@app.get("/")
+async def root() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "Chat-Core",
+        "version": "2.0.0",
+        "endpoints": ["/health", "/chat", "/transcribe", "/tts", "/translate-video", "/rooms/create", "/ws/{room_code}"],
+    }
+
 
 @app.api_route("/health", methods=["GET", "HEAD"])
-async def health():
-    return {"status": "ok"}
+async def health() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "groq_keys_count": len(GROQ_KEYS),
+        "openrouter_keys_count": len(OPENROUTER_KEYS),
+        "livekit_configured": bool(LIVEKIT_API_KEY and LIVEKIT_API_SECRET),
+        "oxen_configured": bool(OXEN_API_KEY),
+    }
 
-class ChatPayload(BaseModel):
-    messages: List[dict]
-    is_vision: bool = False
-    is_translation: bool = True
-    session_id: str = "default"
 
 @app.post("/chat")
-async def chat_endpoint(payload: ChatPayload):
-    if not client.api_key:
-        raise HTTPException(status_code=500, detail="GROQ_API_KEY غير مضبوط في Render")
+async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
+    session_id = str(payload.get("session_id") or payload.get("sessionId") or "default")
+    mode = str(payload.get("mode") or "chat").lower()
+    target_lang = str(payload.get("target_lang") or payload.get("targetLang") or "").strip()
+    source_lang = str(payload.get("source_lang") or payload.get("sourceLang") or "auto").strip()
+    user_msg = payload.get("message") or payload.get("prompt") or payload.get("text")
+    image_url = payload.get("image_url") or payload.get("image")
 
-    try:
-        msgs = list(payload.messages)
-        ctx = get_session_context(payload.session_id)
+    history = SESSIONS.get(session_id, [])
+    incoming_msgs = _normalize_messages(payload.get("messages"), user_message=user_msg)
 
-        if msgs and msgs[0].get("role") == "system":
-            if isinstance(msgs[0].get("content"), str):
-                msgs[0]["content"] += (
-                    f"\n\nContext rules:\n"
-                    f"- Understand Arabic dialects (Tunisian/Maghrebi/MSA) mixed with French/English using conversation history.\n"
-                    f"- Always provide a genuine translation into the requested target language.\n"
-                    f"- Recent context:\n{ctx}"
-                )
+    if image_url and isinstance(image_url, str) and image_url.strip():
+        img_str = image_url.strip()
+        if not img_str.startswith("data:image/") and not img_str.startswith("http"):
+            img_str = f"data:image/jpeg;base64,{img_str}"
+        prompt_txt = str(user_msg or f"Translate and explain this image in {_lang_label(target_lang or 'ar')}.").strip()
+        incoming_msgs.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt_txt},
+                {"type": "image_url", "image_url": {"url": img_str}},
+            ],
+        })
 
-        reply = run_chat_with_fallback(
-            messages=msgs,
-            is_vision=payload.is_vision,
-            temperature=0.3,
-            max_tokens=900,
-            json_mode=False,
-        )
+    if not incoming_msgs:
+        raise HTTPException(status_code=400, detail="No message or image provided")
 
-        last_user = msgs[-1].get("content") if msgs else ""
-        if isinstance(last_user, str):
-            save_session_context(payload.session_id, last_user)
-        if reply:
-            save_session_context(payload.session_id, reply.split("|||")[-1].strip())
+    is_vision = _has_image(incoming_msgs)
 
-        return {"reply": reply}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # Dedicated full-image translation path when image + target_lang or translate mode is requested
+    if is_vision and (target_lang or mode in ("translate", "image_translate", "face_to_face")):
+        img_data = ""
+        note_txt = ""
+        for m in reversed(incoming_msgs):
+            c = m.get("content")
+            if isinstance(c, list):
+                for part in c:
+                    if isinstance(part, dict) and part.get("type") == "image_url" and not img_data:
+                        img_data = ((part.get("image_url") or {}).get("url") or "").strip()
+                    elif isinstance(part, dict) and part.get("type") == "text" and not note_txt:
+                        note_txt = (part.get("text") or "").strip()
+                if img_data:
+                    break
+        if img_data:
+            translated_img = await _translate_image_full(
+                image_data_url=img_data,
+                target_lang=target_lang or "ar",
+                user_note=note_txt,
+            )
+            return JSONResponse({
+                "reply": translated_img,
+                "response": translated_img,
+                "translated_text": translated_img,
+                "model": "vision-full-translator",
+                "session_id": session_id,
+            })
+
+    # Dedicated text translation path
+    if not is_vision and mode == "translate" and target_lang:
+        last_user_text = ""
+        for m in reversed(incoming_msgs):
+            if m.get("role") == "user" and isinstance(m.get("content"), str):
+                last_user_text = m["content"]
+                break
+        translated = await _translate_text_strict(last_user_text, target_lang=target_lang, source_lang=source_lang)
+        return JSONResponse({
+            "reply": translated,
+            "response": translated,
+            "translated_text": translated,
+            "model": "strict-translator",
+            "session_id": session_id,
+        })
+
+    system_parts = [
+        "You are Chat-Core, a fast, accurate multilingual assistant and conversational translator.",
+        "Support Arabic (including Tunisian/Maghrebi dialect), French, and English naturally.",
+        "Be clear, concise, and helpful.",
+    ]
+    if target_lang:
+        system_parts.append(f"When translating or replying in translation mode, write fully in {_lang_label(target_lang)}.")
+
+    final_messages: List[Dict[str, Any]] = [{"role": "system", "content": " ".join(system_parts)}]
+    if not is_vision and history:
+        final_messages.extend(history[-8:])
+    final_messages.extend(incoming_msgs)
+
+    reply_text, used_model = await _run_chat_with_fallback(
+        messages=final_messages,
+        is_vision=is_vision,
+        temperature=0.3,
+        max_tokens=1000,
+    )
+
+    if not is_vision:
+        safe_history = _strip_images_from_messages(history + incoming_msgs + [{"role": "assistant", "content": reply_text}])
+        SESSIONS[session_id] = safe_history[-14:]
+
+    return JSONResponse({
+        "reply": reply_text,
+        "response": reply_text,
+        "model": used_model,
+        "session_id": session_id,
+    })
+
 
 @app.post("/transcribe")
 async def transcribe_endpoint(
     file: UploadFile = File(...),
-    target_lang: str = Form("fr"),
-    language: str = Form("ar"),
-    duration_ms: str = Form("1000"),
-    session_id: str = Form("default")
-):
-    if not client.api_key:
-        raise HTTPException(status_code=500, detail="GROQ_API_KEY غير مضبوط")
-
+    language: Optional[str] = Form(default=None),
+    target_lang: Optional[str] = Form(default=None),
+    polish: Optional[str] = Form(default="true"),
+    translate: Optional[str] = Form(default="false"),
+) -> JSONResponse:
     audio_bytes = await file.read()
-    if len(audio_bytes) < 1500:
-        return {"original": "", "translated": ""}
+    if not audio_bytes or len(audio_bytes) < 1200:
+        return JSONResponse({
+            "text": "",
+            "transcript": "",
+            "translated_text": "",
+            "ignored_noise": True,
+        })
 
-    try:
-        whisper_lang = language if language in LANG_NAMES else None
-        kwargs = {
-            "file": (file.filename or "audio.webm", audio_bytes),
-            "model": "whisper-large-v3-turbo",
-            "prompt": DIALECT_HINT,
-            "response_format": "json",
-            "temperature": 0.0
-        }
-        if whisper_lang:
-            kwargs["language"] = whisper_lang
+    raw_text = await _whisper_transcribe_bytes(
+        audio_bytes=audio_bytes,
+        filename=file.filename or "recording.webm",
+        language=language,
+    )
 
-        tr = client.audio.transcriptions.create(**kwargs)
-        raw_text = (tr.text or "").strip()
+    if _is_likely_hallucination_or_noise(raw_text, len(audio_bytes)):
+        return JSONResponse({
+            "text": "",
+            "transcript": "",
+            "translated_text": "",
+            "ignored_noise": True,
+        })
 
-        hallucinations = ["اشتركوا في القناة", "ترجمة نانسي", "شكراً للمشاهدة", "Subtitles by", "Amara.org"]
-        if not raw_text or any(h.lower() in raw_text.lower() for h in hallucinations):
-            return {"original": "", "translated": ""}
+    final_transcript = raw_text.strip()
+    should_polish = str(polish).lower() in ("1", "true", "yes", "on")
+    if should_polish:
+        final_transcript = await _faithful_polish_transcript(final_transcript, source_lang=language)
 
-        if looks_like_noise_for_lang(raw_text, language):
-            return {"original": "", "translated": ""}
-
-        corrected, translated = contextual_fix_and_translate(
-            raw_text=raw_text,
-            source_lang=language,
+    translated_out = ""
+    should_translate = str(translate).lower() in ("1", "true", "yes", "on") or bool(target_lang)
+    if should_translate and target_lang and final_transcript:
+        translated_out = await _translate_text_strict(
+            final_transcript,
             target_lang=target_lang,
-            session_id=session_id,
-            translate=True
+            source_lang=language,
         )
-        return {"original": corrected, "translated": translated, "raw": raw_text}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
-class TTSPayload(BaseModel):
-    text: str
-    lang: str = "ar"
-    voice: str = "woman"
-    session_id: str = "default"
+    return JSONResponse({
+        "text": final_transcript,
+        "transcript": final_transcript,
+        "raw_text": raw_text,
+        "translated_text": translated_out,
+        "ignored_noise": False,
+    })
+
 
 @app.post("/tts")
-async def tts_endpoint(payload: TTSPayload):
-    text = (payload.text or "").strip()
+async def tts_endpoint(payload: Dict[str, Any]) -> Response:
+    text = str(payload.get("text") or "").strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Empty text")
+        raise HTTPException(status_code=400, detail="Text is required for TTS")
 
-    lang = (payload.lang or "ar").split("-")[0].lower()
-    voice_name = EDGE_VOICES.get((lang, payload.voice)) or DEFAULT_VOICES.get(lang, "en-US-JennyNeural")
+    # Limit runaway text length for fast synthesis
+    text = text[:1800]
+    lang = str(payload.get("lang") or payload.get("language") or "ar")
+    gender = str(payload.get("gender") or payload.get("voice_gender") or "woman")
+    explicit_voice = str(payload.get("voice") or "").strip()
+    voice = explicit_voice if explicit_voice else _resolve_voice(lang=lang, gender=gender)
 
     try:
-        communicate = edge_tts.Communicate(text, voice_name)
-        mp3_fp = io.BytesIO()
+        communicate = edge_tts.Communicate(text=text, voice=voice)
+        audio_buffer = io.BytesIO()
         async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                mp3_fp.write(chunk["data"])
-        mp3_fp.seek(0)
-        return StreamingResponse(mp3_fp, media_type="audio/mpeg")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+            if chunk.get("type") == "audio":
+                audio_buffer.write(chunk["data"])
+        audio_bytes = audio_buffer.getvalue()
+        if not audio_bytes:
+            raise RuntimeError("Empty TTS output")
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"TTS generation error: {exc}")
+
+
+@app.post("/translate-video")
+async def translate_video_endpoint(
+    file: UploadFile = File(...),
+    target_lang: str = Form(default="ar"),
+    source_lang: Optional[str] = Form(default=None),
+) -> JSONResponse:
+    video_bytes = await file.read()
+    if not video_bytes:
+        raise HTTPException(status_code=400, detail="Empty video file")
+
+    # Guard size on free/standard Render containers (~35MB limit)
+    if len(video_bytes) > 35 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Video file is too large for server processing (max 35MB)")
+
+    filename = file.filename or "video.mp4"
+    ext = os.path.splitext(filename)[1] or ".mp4"
+    extracted_wav = _extract_audio_from_video_bytes(video_bytes, suffix=ext)
+
+    audio_to_transcribe = extracted_wav if extracted_wav else video_bytes
+    audio_name = "extracted.wav" if extracted_wav else filename
+
+    transcript = await _whisper_transcribe_bytes(
+        audio_bytes=audio_to_transcribe,
+        filename=audio_name,
+        language=source_lang,
+    )
+
+    if not transcript or _is_likely_hallucination_or_noise(transcript, len(audio_to_transcribe)):
+        return JSONResponse({
+            "transcript": "",
+            "translated_text": "",
+            "warning": "No clear speech detected in video audio track.",
+        })
+
+    cleaned_transcript = await _faithful_polish_transcript(transcript, source_lang=source_lang)
+    translated_text = await _translate_text_strict(
+        cleaned_transcript,
+        target_lang=target_lang,
+        source_lang=source_lang,
+    )
+
+    return JSONResponse({
+        "transcript": cleaned_transcript,
+        "translated_text": translated_text,
+        "target_lang": target_lang,
+    })
+
 
 @app.post("/rooms/create")
-async def create_room():
-    code = "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
-    rooms[code] = []
-    return {"code": code}
+async def create_room(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    body = payload or {}
+    code = str(body.get("room_code") or uuid.uuid4().hex[:6]).upper()
+    ROOMS.setdefault(code, {})
+    return {"room_code": code, "status": "created"}
+
 
 @app.websocket("/ws/{room_code}")
-async def websocket_room(websocket: WebSocket, room_code: str):
-    code = room_code.upper()
+async def websocket_room(websocket: WebSocket, room_code: str) -> None:
     await websocket.accept()
-    user_info = {"ws": websocket, "name": "User", "lang": "ar"}
-    rooms.setdefault(code, []).append(user_info)
+    code = room_code.upper()
+    ROOMS.setdefault(code, {})
+    peer_id = uuid.uuid4().hex[:8]
+    ROOMS[code][peer_id] = websocket
 
     try:
         while True:
-            raw = await websocket.receive_text()
-            data = json.loads(raw)
-            msg_type = data.get("type")
+            raw_data = await websocket.receive_text()
+            try:
+                msg = json.loads(raw_data)
+            except Exception:
+                msg = {"type": "chat", "text": raw_data}
 
-            if msg_type == "ping":
-                await websocket.send_text(json.dumps({"type": "pong"}))
-            elif msg_type == "join":
-                user_info["name"] = data.get("name", "User")
-                user_info["lang"] = data.get("lang", "ar")
-                users_list = [{"name": u["name"], "lang": u["lang"]} for u in rooms.get(code, [])]
-                await websocket.send_text(json.dumps({"type": "joined", "users": users_list}))
-                for u in rooms.get(code, []):
-                    if u["ws"] != websocket:
-                        await u["ws"].send_text(json.dumps({"type": "user_joined", "name": user_info["name"]}))
-            elif msg_type == "change_lang":
-                user_info["lang"] = data.get("lang", "ar")
-            elif msg_type == "message":
-                text = (data.get("text") or "").strip()
-                do_translate = bool(data.get("translate", True))
-                for u in rooms.get(code, []):
-                    if u["ws"] == websocket:
-                        continue
-                    target_l = u["lang"]
-                    if do_translate and target_l != user_info["lang"]:
-                        corrected, translated = contextual_fix_and_translate(text, user_info["lang"], target_l, session_id=code, translate=True)
-                    else:
-                        corrected, translated = text, text
-                    await u["ws"].send_text(json.dumps({
-                        "type": "translated",
-                        "is_mine": False,
-                        "original": corrected,
-                        "translated": translated,
-                        "from_lang": user_info["lang"],
-                        "target_lang": target_l
-                    }))
-            elif msg_type in ("chat_media", "rtc-offer", "rtc-answer", "rtc-ice"):
-                data["from_lang"] = user_info["lang"]
-                for u in rooms.get(code, []):
-                    if u["ws"] != websocket:
-                        await u["ws"].send_text(json.dumps(data))
+            msg["sender_id"] = peer_id
+
+            # If message requests server-side translation before broadcasting
+            if msg.get("type") == "translate-msg" and msg.get("text"):
+                t_lang = str(msg.get("target_lang") or "en")
+                s_lang = str(msg.get("source_lang") or "auto")
+                try:
+                    translated = await _translate_text_strict(str(msg["text"]), target_lang=t_lang, source_lang=s_lang)
+                    msg["translated_text"] = translated
+                except Exception as exc:
+                    msg["translation_error"] = str(exc)
+
+            dead_peers: List[str] = []
+            for pid, conn in ROOMS.get(code, {}).items():
+                if pid == peer_id:
+                    continue
+                try:
+                    await conn.send_text(json.dumps(msg))
+                except Exception:
+                    dead_peers.append(pid)
+
+            for dp in dead_peers:
+                ROOMS.get(code, {}).pop(dp, None)
+
     except WebSocketDisconnect:
         pass
     finally:
-        if code in rooms and user_info in rooms[code]:
-            rooms[code].remove(user_info)
-            for u in rooms.get(code, []):
-                try:
-                    await u["ws"].send_text(json.dumps({"type": "user_left"}))
-                except Exception:
-                    pass
+        ROOMS.get(code, {}).pop(peer_id, None)
+        if not ROOMS.get(code):
+            ROOMS.pop(code, None)
