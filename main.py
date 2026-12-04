@@ -1,5 +1,6 @@
 import os
 import io
+import re
 import json
 import uuid
 import tempfile
@@ -12,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, W
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-app = FastAPI(title="Chat-Core API", version="2.1.0")
+app = FastAPI(title="Chat-Core API", version="2.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,25 +24,37 @@ app.add_middleware(
 )
 
 
-def _parse_keys(raw_multi: str, single_fallback: str = "") -> List[str]:
+def _parse_keys(raw_multi: str, single_fallback: str = "", prefix_hint: Optional[str] = None) -> List[str]:
     keys: List[str] = []
-    for source in (raw_multi, single_fallback):
-        if not source:
-            continue
-        for part in source.replace("\n", ",").replace(";", ",").split(","):
-            k = part.strip().strip('"').strip("'")
-            if k and k not in keys:
-                keys.append(k)
+    combined = f"{raw_multi or ''}\n{single_fallback or ''}".strip()
+    if not combined:
+        return keys
+
+    if prefix_hint:
+        found = re.findall(rf"{re.escape(prefix_hint)}[A-Za-z0-9_\-]+", combined)
+        for k in found:
+            k_clean = k.strip()
+            if k_clean and k_clean not in keys:
+                keys.append(k_clean)
+        if keys:
+            return keys
+
+    for part in re.split(r"[,\n;]+", combined):
+        k = part.strip().strip('"').strip("'").strip("[]")
+        if k and k not in keys:
+            keys.append(k)
     return keys
 
 
 GROQ_KEYS: List[str] = _parse_keys(
     os.getenv("GROQ_API_KEYS", ""),
     os.getenv("GROQ_API_KEY", ""),
+    prefix_hint="gsk_",
 )
 OPENROUTER_KEYS: List[str] = _parse_keys(
     os.getenv("OPENROUTER_API_KEYS", ""),
     os.getenv("OPENROUTER_API_KEY", ""),
+    prefix_hint="sk-or-",
 )
 LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "").strip()
 LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "").strip()
@@ -50,19 +63,17 @@ OXEN_API_KEY: str = os.getenv("OXEN_API_KEY", "").strip()
 TEXT_MODELS: List[str] = [
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
-    "gemma2-9b-it",
 ]
 
 VISION_MODELS: List[str] = [
     "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
-    "llama-3.2-11b-vision-instruct",
 ]
 
+# Non-deprecated OpenRouter models (avoiding dead :free slugs)
 OPENROUTER_TEXT_MODELS: List[str] = [
-    "meta-llama/llama-3.3-70b-instruct:free",
-    "google/gemma-3-27b-it:free",
-    "qwen/qwen2.5-vl-72b-instruct:free",
+    "meta-llama/llama-3.3-70b-instruct",
+    "google/gemma-3-27b-it",
 ]
 
 VOICE_MAP: Dict[str, Dict[str, str]] = {
@@ -206,14 +217,14 @@ async def _call_groq_chat(
             json=payload,
         )
         if resp.status_code >= 400:
-            raise RuntimeError(f"Groq {model} HTTP {resp.status_code}: {resp.text[:220]}")
+            raise RuntimeError(f"Groq {model} HTTP {resp.status_code}")
         data = resp.json()
         choices = data.get("choices") or []
         if not choices:
-            raise RuntimeError(f"Groq {model} returned empty choices")
+            raise RuntimeError(f"Groq {model} empty choices")
         content = (choices[0].get("message") or {}).get("content") or ""
         if not content.strip():
-            raise RuntimeError(f"Groq {model} returned empty content")
+            raise RuntimeError(f"Groq {model} empty content")
         return content.strip()
 
 
@@ -244,14 +255,14 @@ async def _call_openrouter_chat(
             json=payload,
         )
         if resp.status_code >= 400:
-            raise RuntimeError(f"OpenRouter {model} HTTP {resp.status_code}: {resp.text[:220]}")
+            raise RuntimeError(f"OpenRouter {model} HTTP {resp.status_code}")
         data = resp.json()
         choices = data.get("choices") or []
         if not choices:
-            raise RuntimeError(f"OpenRouter {model} returned empty choices")
+            raise RuntimeError(f"OpenRouter {model} empty choices")
         content = (choices[0].get("message") or {}).get("content") or ""
         if not content.strip():
-            raise RuntimeError(f"OpenRouter {model} returned empty content")
+            raise RuntimeError(f"OpenRouter {model} empty content")
         return content.strip()
 
 
@@ -261,11 +272,10 @@ async def _run_chat_with_fallback(
     temperature: float = 0.25,
     max_tokens: int = 900,
 ) -> Tuple[str, str]:
-    errors: List[str] = []
     models_to_try = VISION_MODELS if is_vision else TEXT_MODELS
 
-    key_attempts = max(1, len(GROQ_KEYS))
-    for _ in range(key_attempts):
+    # 1. Try all Groq keys across primary models
+    for _ in range(max(1, len(GROQ_KEYS))):
         g_key = _next_groq_key()
         if not g_key:
             break
@@ -277,19 +287,20 @@ async def _run_chat_with_fallback(
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    timeout_sec=15.0 if not is_vision else 20.0,
+                    timeout_sec=16.0 if not is_vision else 22.0,
                 )
                 return reply, f"groq/{model}"
-            except Exception as exc:
-                errors.append(str(exc))
+            except Exception:
+                continue
 
+    # 2. If vision failed, retry with text-only fallback on Groq
     if is_vision:
         text_only_msgs = _strip_images_from_messages(messages)
-        for _ in range(key_attempts):
+        for _ in range(max(1, len(GROQ_KEYS))):
             g_key = _next_groq_key()
             if not g_key:
                 break
-            for t_model in TEXT_MODELS[:2]:
+            for t_model in TEXT_MODELS:
                 try:
                     reply = await _call_groq_chat(
                         api_key=g_key,
@@ -300,12 +311,12 @@ async def _run_chat_with_fallback(
                         timeout_sec=14.0,
                     )
                     return reply, f"groq/{t_model}-text-fallback"
-                except Exception as exc:
-                    errors.append(str(exc))
+                except Exception:
+                    continue
 
-    or_attempts = max(1, len(OPENROUTER_KEYS))
+    # 3. Try OpenRouter only with valid non-:free slugs
     or_msgs = messages if is_vision else _strip_images_from_messages(messages)
-    for _ in range(or_attempts):
+    for _ in range(max(1, len(OPENROUTER_KEYS))):
         or_key = _next_openrouter_key()
         if not or_key:
             break
@@ -320,12 +331,12 @@ async def _run_chat_with_fallback(
                     timeout_sec=18.0,
                 )
                 return reply, f"openrouter/{or_model}"
-            except Exception as exc:
-                errors.append(str(exc))
+            except Exception:
+                continue
 
     raise HTTPException(
         status_code=503,
-        detail="All providers busy or unavailable. " + (" | ".join(errors[-2:])),
+        detail="تعذر الاتصال بالخادم حالياً، يرجى التحقق من GROQ_API_KEYS وإعادة المحاولة.",
     )
 
 
@@ -348,14 +359,13 @@ def _is_likely_hallucination_or_noise(text: str, audio_bytes_len: int) -> bool:
 
 async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language: Optional[str] = None) -> str:
     if not GROQ_KEYS:
-        raise HTTPException(status_code=500, detail="GROQ_API_KEYS is not configured")
+        raise HTTPException(status_code=500, detail="يرجى ضبط GROQ_API_KEYS في إعدادات Render.")
 
     prompt_hint = (
         "Tunisian and Maghrebi Arabic dialect, Modern Standard Arabic, French, and English speech. "
         "Transcribe accurately only what is spoken. Do not invent words during silence or noise."
     )
 
-    last_err: Optional[Exception] = None
     for _ in range(max(1, len(GROQ_KEYS))):
         key = _next_groq_key()
         if not key:
@@ -379,13 +389,12 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
                     data=data,
                     files=files,
                 )
-                if resp.status_code >= 400:
-                    raise RuntimeError(f"Whisper HTTP {resp.status_code}: {resp.text[:200]}")
-                return (resp.json().get("text") or "").strip()
-        except Exception as exc:
-            last_err = exc
+                if resp.status_code < 400:
+                    return (resp.json().get("text") or "").strip()
+        except Exception:
+            continue
 
-    raise HTTPException(status_code=502, detail=f"Transcription failed: {last_err}")
+    raise HTTPException(status_code=502, detail="تعذر تفريغ الصوت حالياً، أعد المحاولة.")
 
 
 async def _faithful_polish_transcript(raw_text: str, source_lang: Optional[str] = None) -> str:
@@ -484,7 +493,7 @@ def _extract_audio_from_video_bytes(video_bytes: bytes, suffix: str = ".mp4") ->
 
 @app.get("/")
 async def root() -> Dict[str, Any]:
-    return {"status": "ok", "service": "Chat-Core", "version": "2.1.0"}
+    return {"status": "ok", "service": "Chat-Core", "version": "2.2.0"}
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
@@ -524,7 +533,7 @@ async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
         })
 
     if not incoming_msgs:
-        raise HTTPException(status_code=400, detail="No message or image provided")
+        raise HTTPException(status_code=400, detail="لم يتم إدخال نص أو صورة.")
 
     is_vision = _has_image(incoming_msgs)
 
