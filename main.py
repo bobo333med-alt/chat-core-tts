@@ -2,7 +2,6 @@ import os
 import io
 import json
 import uuid
-import asyncio
 import tempfile
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
@@ -11,20 +10,9 @@ import httpx
 import edge_tts
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse, Response
 
-try:
-    from groq import AsyncGroq
-except Exception:
-    AsyncGroq = None
-
-try:
-    from livekit import api as livekit_api
-except Exception:
-    livekit_api = None
-
-app = FastAPI(title="Chat-Core API", version="2.0.0")
+app = FastAPI(title="Chat-Core API", version="2.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,7 +45,6 @@ OPENROUTER_KEYS: List[str] = _parse_keys(
 )
 LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "").strip()
 LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "").strip()
-LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "").strip()
 OXEN_API_KEY: str = os.getenv("OXEN_API_KEY", "").strip()
 
 TEXT_MODELS: List[str] = [
@@ -158,10 +145,10 @@ def _normalize_messages(raw_messages: Any, user_message: Optional[str] = None) -
                 role = "user"
             content = item.get("content", "")
             if isinstance(content, list):
-                cleaned_parts = []
-                for p in content:
-                    if isinstance(p, dict) and p.get("type") in ("text", "image_url"):
-                        cleaned_parts.append(p)
+                cleaned_parts = [
+                    p for p in content
+                    if isinstance(p, dict) and p.get("type") in ("text", "image_url")
+                ]
                 if cleaned_parts:
                     normalized.append({"role": role, "content": cleaned_parts})
             elif isinstance(content, str) and content.strip():
@@ -200,7 +187,7 @@ async def _call_groq_chat(
     messages: List[Dict[str, Any]],
     temperature: float = 0.25,
     max_tokens: int = 900,
-    timeout_sec: float = 18.0,
+    timeout_sec: float = 16.0,
 ) -> str:
     payload = {
         "model": model,
@@ -219,7 +206,7 @@ async def _call_groq_chat(
             json=payload,
         )
         if resp.status_code >= 400:
-            raise RuntimeError(f"Groq {model} HTTP {resp.status_code}: {resp.text[:240]}")
+            raise RuntimeError(f"Groq {model} HTTP {resp.status_code}: {resp.text[:220]}")
         data = resp.json()
         choices = data.get("choices") or []
         if not choices:
@@ -236,7 +223,7 @@ async def _call_openrouter_chat(
     messages: List[Dict[str, Any]],
     temperature: float = 0.25,
     max_tokens: int = 900,
-    timeout_sec: float = 20.0,
+    timeout_sec: float = 18.0,
 ) -> str:
     payload = {
         "model": model,
@@ -257,7 +244,7 @@ async def _call_openrouter_chat(
             json=payload,
         )
         if resp.status_code >= 400:
-            raise RuntimeError(f"OpenRouter {model} HTTP {resp.status_code}: {resp.text[:240]}")
+            raise RuntimeError(f"OpenRouter {model} HTTP {resp.status_code}: {resp.text[:220]}")
         data = resp.json()
         choices = data.get("choices") or []
         if not choices:
@@ -277,7 +264,6 @@ async def _run_chat_with_fallback(
     errors: List[str] = []
     models_to_try = VISION_MODELS if is_vision else TEXT_MODELS
 
-    # 1. Try Groq keys & models
     key_attempts = max(1, len(GROQ_KEYS))
     for _ in range(key_attempts):
         g_key = _next_groq_key()
@@ -291,13 +277,12 @@ async def _run_chat_with_fallback(
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    timeout_sec=16.0 if not is_vision else 22.0,
+                    timeout_sec=15.0 if not is_vision else 20.0,
                 )
                 return reply, f"groq/{model}"
             except Exception as exc:
                 errors.append(str(exc))
 
-    # 2. If vision failed on Groq, try stripping image and falling back to text models
     if is_vision:
         text_only_msgs = _strip_images_from_messages(messages)
         for _ in range(key_attempts):
@@ -318,7 +303,6 @@ async def _run_chat_with_fallback(
                 except Exception as exc:
                     errors.append(str(exc))
 
-    # 3. Try OpenRouter backup if configured
     or_attempts = max(1, len(OPENROUTER_KEYS))
     or_msgs = messages if is_vision else _strip_images_from_messages(messages)
     for _ in range(or_attempts):
@@ -341,7 +325,7 @@ async def _run_chat_with_fallback(
 
     raise HTTPException(
         status_code=503,
-        detail="All chat/translation providers are currently busy or unavailable. " + (" | ".join(errors[-3:])),
+        detail="All providers busy or unavailable. " + (" | ".join(errors[-2:])),
     )
 
 
@@ -349,7 +333,6 @@ def _is_likely_hallucination_or_noise(text: str, audio_bytes_len: int) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return True
-    # Very tiny audio payload (< 4.5 KB) with common whisper silence hallucinations
     lower = cleaned.lower()
     hallucination_phrases = {
         "you", "thank you", "thanks", "thank you for watching", "thanks for watching",
@@ -378,9 +361,7 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
         if not key:
             break
         try:
-            files = {
-                "file": (filename or "audio.webm", audio_bytes, "application/octet-stream"),
-            }
+            files = {"file": (filename or "audio.webm", audio_bytes, "application/octet-stream")}
             data: Dict[str, Any] = {
                 "model": "whisper-large-v3-turbo",
                 "prompt": prompt_hint,
@@ -399,10 +380,8 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
                     files=files,
                 )
                 if resp.status_code >= 400:
-                    raise RuntimeError(f"Whisper HTTP {resp.status_code}: {resp.text[:220]}")
-                result = resp.json()
-                transcript = (result.get("text") or "").strip()
-                return transcript
+                    raise RuntimeError(f"Whisper HTTP {resp.status_code}: {resp.text[:200]}")
+                return (resp.json().get("text") or "").strip()
         except Exception as exc:
             last_err = exc
 
@@ -410,7 +389,6 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
 
 
 async def _faithful_polish_transcript(raw_text: str, source_lang: Optional[str] = None) -> str:
-    """Fix obvious typos/dialect spelling without adding new facts or hallucinating."""
     if not raw_text or len(raw_text.strip()) < 2:
         return raw_text.strip()
     sys_prompt = (
@@ -418,18 +396,16 @@ async def _faithful_polish_transcript(raw_text: str, source_lang: Optional[str] 
         "Fix obvious spelling/orthographic errors or mixed Tunisian/French/Arabic word boundaries while keeping 100% of the speaker's exact meaning and words. "
         "NEVER add new sentences, answers, guesses, or extra explanations. Output ONLY the cleaned transcript."
     )
-    user_prompt = f"Source hint: {source_lang or 'auto'}\nRaw transcript: {raw_text}"
     try:
         cleaned, _ = await _run_chat_with_fallback(
             messages=[
                 {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": user_prompt},
+                {"role": "user", "content": f"Source hint: {source_lang or 'auto'}\nRaw: {raw_text}"},
             ],
             is_vision=False,
             temperature=0.0,
             max_tokens=300,
         )
-        # Guard against model refusing or over-expanding
         if len(cleaned) > max(120, len(raw_text) * 2 + 40):
             return raw_text.strip()
         return cleaned.strip()
@@ -460,31 +436,18 @@ async def _translate_text_strict(text: str, target_lang: str, source_lang: Optio
     return reply.strip()
 
 
-async def _translate_image_full(
-    image_data_url: str,
-    target_lang: str,
-    user_note: Optional[str] = None,
-) -> str:
-    """Translate ALL visible text and describe visual content completely in target_lang."""
+async def _translate_image_full(image_data_url: str, target_lang: str, user_note: Optional[str] = None) -> str:
     target_label = _lang_label(target_lang)
     instruction = (
-        f"Analyze this image and translate EVERY visible word, label, caption, and text inside the image completely into {target_label}. "
-        f"Also describe key visual details in {target_label}. "
-        f"CRITICAL RULE: Write the ENTIRE output in {target_label} only. Do NOT leave chunks in the original language mixed half-and-half. "
-        f"Format cleanly with:\n"
-        f"1) Full Translation ({target_label})\n"
-        f"2) Visual Summary ({target_label})"
+        f"Translate EVERY visible word, label, caption, and text inside this image completely into {target_label}, "
+        f"and describe visual content in {target_label}. "
+        f"CRITICAL: Write the ENTIRE output in {target_label} only without leaving untranslated chunks in another language."
     )
     if user_note and user_note.strip():
-        instruction += f"\nAdditional user instruction: {user_note.strip()}"
+        instruction += f"\nNote: {user_note.strip()}"
 
     messages: List[Dict[str, Any]] = [
-        {
-            "role": "system",
-            "content": (
-                f"You are an exact multimodal translator. Your entire response MUST be written in {target_label}."
-            ),
-        },
+        {"role": "system", "content": f"You are an exact translator. Write everything in {target_label}."},
         {
             "role": "user",
             "content": [
@@ -503,27 +466,12 @@ async def _translate_image_full(
 
 
 def _extract_audio_from_video_bytes(video_bytes: bytes, suffix: str = ".mp4") -> Optional[bytes]:
-    """Extract mono 16kHz WAV audio from video using ffmpeg if available."""
     with tempfile.TemporaryDirectory() as tmpdir:
         in_path = os.path.join(tmpdir, f"input{suffix if suffix.startswith('.') else '.mp4'}")
         out_path = os.path.join(tmpdir, "audio.wav")
         with open(in_path, "wb") as f:
             f.write(video_bytes)
-
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            in_path,
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-f",
-            "wav",
-            out_path,
-        ]
+        cmd = ["ffmpeg", "-y", "-i", in_path, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", out_path]
         try:
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
             if proc.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 500:
@@ -536,12 +484,7 @@ def _extract_audio_from_video_bytes(video_bytes: bytes, suffix: str = ".mp4") ->
 
 @app.get("/")
 async def root() -> Dict[str, Any]:
-    return {
-        "status": "ok",
-        "service": "Chat-Core",
-        "version": "2.0.0",
-        "endpoints": ["/health", "/chat", "/transcribe", "/tts", "/translate-video", "/rooms/create", "/ws/{room_code}"],
-    }
+    return {"status": "ok", "service": "Chat-Core", "version": "2.1.0"}
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
@@ -571,7 +514,7 @@ async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
         img_str = image_url.strip()
         if not img_str.startswith("data:image/") and not img_str.startswith("http"):
             img_str = f"data:image/jpeg;base64,{img_str}"
-        prompt_txt = str(user_msg or f"Translate and explain this image in {_lang_label(target_lang or 'ar')}.").strip()
+        prompt_txt = str(user_msg or f"Translate this image into {_lang_label(target_lang or 'ar')}.").strip()
         incoming_msgs.append({
             "role": "user",
             "content": [
@@ -585,7 +528,6 @@ async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
 
     is_vision = _has_image(incoming_msgs)
 
-    # Dedicated full-image translation path when image + target_lang or translate mode is requested
     if is_vision and (target_lang or mode in ("translate", "image_translate", "face_to_face")):
         img_data = ""
         note_txt = ""
@@ -613,7 +555,6 @@ async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
                 "session_id": session_id,
             })
 
-    # Dedicated text translation path
     if not is_vision and mode == "translate" and target_lang:
         last_user_text = ""
         for m in reversed(incoming_msgs):
@@ -630,12 +571,11 @@ async def chat_endpoint(payload: Dict[str, Any]) -> JSONResponse:
         })
 
     system_parts = [
-        "You are Chat-Core, a fast, accurate multilingual assistant and conversational translator.",
+        "You are Chat-Core, a fast multilingual assistant and conversational translator.",
         "Support Arabic (including Tunisian/Maghrebi dialect), French, and English naturally.",
-        "Be clear, concise, and helpful.",
     ]
     if target_lang:
-        system_parts.append(f"When translating or replying in translation mode, write fully in {_lang_label(target_lang)}.")
+        system_parts.append(f"Write in {_lang_label(target_lang)} when translating.")
 
     final_messages: List[Dict[str, Any]] = [{"role": "system", "content": " ".join(system_parts)}]
     if not is_vision and history:
@@ -671,45 +611,23 @@ async def transcribe_endpoint(
 ) -> JSONResponse:
     audio_bytes = await file.read()
     if not audio_bytes or len(audio_bytes) < 1200:
-        return JSONResponse({
-            "text": "",
-            "transcript": "",
-            "translated_text": "",
-            "ignored_noise": True,
-        })
+        return JSONResponse({"text": "", "transcript": "", "translated_text": "", "ignored_noise": True})
 
-    raw_text = await _whisper_transcribe_bytes(
-        audio_bytes=audio_bytes,
-        filename=file.filename or "recording.webm",
-        language=language,
-    )
-
+    raw_text = await _whisper_transcribe_bytes(audio_bytes=audio_bytes, filename=file.filename or "rec.webm", language=language)
     if _is_likely_hallucination_or_noise(raw_text, len(audio_bytes)):
-        return JSONResponse({
-            "text": "",
-            "transcript": "",
-            "translated_text": "",
-            "ignored_noise": True,
-        })
+        return JSONResponse({"text": "", "transcript": "", "translated_text": "", "ignored_noise": True})
 
     final_transcript = raw_text.strip()
-    should_polish = str(polish).lower() in ("1", "true", "yes", "on")
-    if should_polish:
+    if str(polish).lower() in ("1", "true", "yes", "on"):
         final_transcript = await _faithful_polish_transcript(final_transcript, source_lang=language)
 
     translated_out = ""
-    should_translate = str(translate).lower() in ("1", "true", "yes", "on") or bool(target_lang)
-    if should_translate and target_lang and final_transcript:
-        translated_out = await _translate_text_strict(
-            final_transcript,
-            target_lang=target_lang,
-            source_lang=language,
-        )
+    if (str(translate).lower() in ("1", "true", "yes", "on") or bool(target_lang)) and target_lang and final_transcript:
+        translated_out = await _translate_text_strict(final_transcript, target_lang=target_lang, source_lang=language)
 
     return JSONResponse({
         "text": final_transcript,
         "transcript": final_transcript,
-        "raw_text": raw_text,
         "translated_text": translated_out,
         "ignored_noise": False,
     })
@@ -717,29 +635,25 @@ async def transcribe_endpoint(
 
 @app.post("/tts")
 async def tts_endpoint(payload: Dict[str, Any]) -> Response:
-    text = str(payload.get("text") or "").strip()
+    text = str(payload.get("text") or "").strip()[:1800]
     if not text:
         raise HTTPException(status_code=400, detail="Text is required for TTS")
-
-    # Limit runaway text length for fast synthesis
-    text = text[:1800]
     lang = str(payload.get("lang") or payload.get("language") or "ar")
     gender = str(payload.get("gender") or payload.get("voice_gender") or "woman")
-    explicit_voice = str(payload.get("voice") or "").strip()
-    voice = explicit_voice if explicit_voice else _resolve_voice(lang=lang, gender=gender)
+    voice = str(payload.get("voice") or "").strip() or _resolve_voice(lang=lang, gender=gender)
 
     try:
         communicate = edge_tts.Communicate(text=text, voice=voice)
-        audio_buffer = io.BytesIO()
+        buf = io.BytesIO()
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio":
-                audio_buffer.write(chunk["data"])
-        audio_bytes = audio_buffer.getvalue()
-        if not audio_bytes:
+                buf.write(chunk["data"])
+        data = buf.getvalue()
+        if not data:
             raise RuntimeError("Empty TTS output")
-        return Response(content=audio_bytes, media_type="audio/mpeg")
+        return Response(content=data, media_type="audio/mpeg")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"TTS generation error: {exc}")
+        raise HTTPException(status_code=500, detail=f"TTS error: {exc}")
 
 
 @app.post("/translate-video")
@@ -751,43 +665,21 @@ async def translate_video_endpoint(
     video_bytes = await file.read()
     if not video_bytes:
         raise HTTPException(status_code=400, detail="Empty video file")
-
-    # Guard size on free/standard Render containers (~35MB limit)
     if len(video_bytes) > 35 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Video file is too large for server processing (max 35MB)")
+        raise HTTPException(status_code=413, detail="Video exceeds 35MB limit")
 
-    filename = file.filename or "video.mp4"
-    ext = os.path.splitext(filename)[1] or ".mp4"
+    ext = os.path.splitext(file.filename or "video.mp4")[1] or ".mp4"
     extracted_wav = _extract_audio_from_video_bytes(video_bytes, suffix=ext)
+    audio_data = extracted_wav if extracted_wav else video_bytes
+    audio_name = "extracted.wav" if extracted_wav else (file.filename or "video.mp4")
 
-    audio_to_transcribe = extracted_wav if extracted_wav else video_bytes
-    audio_name = "extracted.wav" if extracted_wav else filename
+    transcript = await _whisper_transcribe_bytes(audio_bytes=audio_data, filename=audio_name, language=source_lang)
+    if not transcript or _is_likely_hallucination_or_noise(transcript, len(audio_data)):
+        return JSONResponse({"transcript": "", "translated_text": "", "warning": "No speech detected in video."})
 
-    transcript = await _whisper_transcribe_bytes(
-        audio_bytes=audio_to_transcribe,
-        filename=audio_name,
-        language=source_lang,
-    )
-
-    if not transcript or _is_likely_hallucination_or_noise(transcript, len(audio_to_transcribe)):
-        return JSONResponse({
-            "transcript": "",
-            "translated_text": "",
-            "warning": "No clear speech detected in video audio track.",
-        })
-
-    cleaned_transcript = await _faithful_polish_transcript(transcript, source_lang=source_lang)
-    translated_text = await _translate_text_strict(
-        cleaned_transcript,
-        target_lang=target_lang,
-        source_lang=source_lang,
-    )
-
-    return JSONResponse({
-        "transcript": cleaned_transcript,
-        "translated_text": translated_text,
-        "target_lang": target_lang,
-    })
+    cleaned = await _faithful_polish_transcript(transcript, source_lang=source_lang)
+    translated = await _translate_text_strict(cleaned, target_lang=target_lang, source_lang=source_lang)
+    return JSONResponse({"transcript": cleaned, "translated_text": translated, "target_lang": target_lang})
 
 
 @app.post("/rooms/create")
@@ -816,13 +708,14 @@ async def websocket_room(websocket: WebSocket, room_code: str) -> None:
 
             msg["sender_id"] = peer_id
 
-            # If message requests server-side translation before broadcasting
-            if msg.get("type") == "translate-msg" and msg.get("text"):
-                t_lang = str(msg.get("target_lang") or "en")
-                s_lang = str(msg.get("source_lang") or "auto")
+            msg_type = msg.get("type", "chat")
+            if msg_type in ("chat", "translate-msg", "file-msg") and msg.get("text") and msg.get("target_lang"):
                 try:
-                    translated = await _translate_text_strict(str(msg["text"]), target_lang=t_lang, source_lang=s_lang)
-                    msg["translated_text"] = translated
+                    msg["translated_text"] = await _translate_text_strict(
+                        str(msg["text"]),
+                        target_lang=str(msg["target_lang"]),
+                        source_lang=str(msg.get("source_lang") or "auto"),
+                    )
                 except Exception as exc:
                     msg["translation_error"] = str(exc)
 
