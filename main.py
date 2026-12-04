@@ -13,7 +13,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, W
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-app = FastAPI(title="Chat-Core API", version="2.2.0")
+app = FastAPI(title="Chat-Core API", version="2.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -70,7 +70,6 @@ VISION_MODELS: List[str] = [
     "meta-llama/llama-4-maverick-17b-128e-instruct",
 ]
 
-# Non-deprecated OpenRouter models (avoiding dead :free slugs)
 OPENROUTER_TEXT_MODELS: List[str] = [
     "meta-llama/llama-3.3-70b-instruct",
     "google/gemma-3-27b-it",
@@ -105,6 +104,8 @@ LANG_NAMES: Dict[str, str] = {
     "de": "German",
     "it": "Italian",
     "tr": "Turkish",
+    "zh": "Chinese",
+    "ja": "Japanese",
 }
 
 SESSIONS: Dict[str, List[Dict[str, Any]]] = {}
@@ -274,7 +275,6 @@ async def _run_chat_with_fallback(
 ) -> Tuple[str, str]:
     models_to_try = VISION_MODELS if is_vision else TEXT_MODELS
 
-    # 1. Try all Groq keys across primary models
     for _ in range(max(1, len(GROQ_KEYS))):
         g_key = _next_groq_key()
         if not g_key:
@@ -293,7 +293,6 @@ async def _run_chat_with_fallback(
             except Exception:
                 continue
 
-    # 2. If vision failed, retry with text-only fallback on Groq
     if is_vision:
         text_only_msgs = _strip_images_from_messages(messages)
         for _ in range(max(1, len(GROQ_KEYS))):
@@ -314,7 +313,6 @@ async def _run_chat_with_fallback(
                 except Exception:
                     continue
 
-    # 3. Try OpenRouter only with valid non-:free slugs
     or_msgs = messages if is_vision else _strip_images_from_messages(messages)
     for _ in range(max(1, len(OPENROUTER_KEYS))):
         or_key = _next_openrouter_key()
@@ -348,9 +346,9 @@ def _is_likely_hallucination_or_noise(text: str, audio_bytes_len: int) -> bool:
     hallucination_phrases = {
         "you", "thank you", "thanks", "thank you for watching", "thanks for watching",
         "subscribe", "subtitles by", "amara.org", "مشاهدة ممتعة", "ترجمة", "شكرا", "شكراً",
-        "...", "…", ".", "bye", "bye-bye", "hmm", "uh", "um",
+        "...", "…", ".", "bye", "bye-bye", "hmm", "uh", "um", "so i'll be after",
     }
-    if audio_bytes_len < 5500 and lower in hallucination_phrases:
+    if audio_bytes_len < 6500 and lower in hallucination_phrases:
         return True
     if len(cleaned) <= 2 and lower not in {"ok", "no", "hi", "لا", "اه", "إي"}:
         return True
@@ -361,10 +359,11 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
     if not GROQ_KEYS:
         raise HTTPException(status_code=500, detail="يرجى ضبط GROQ_API_KEYS في إعدادات Render.")
 
-    prompt_hint = (
-        "Tunisian and Maghrebi Arabic dialect, Modern Standard Arabic, French, and English speech. "
-        "Transcribe accurately only what is spoken. Do not invent words during silence or noise."
-    )
+    lang_code = (language or "auto").strip().lower()
+    if lang_code == "ar":
+        prompt_hint = "كلام باللغة العربية واللهجة التونسية والمغاربية. اكتب بالحروف العربية فقط دون إضافة كلمات غير مسموعة."
+    else:
+        prompt_hint = "Transcribe only clearly spoken words in Arabic, French, or English. Do not invent words."
 
     for _ in range(max(1, len(GROQ_KEYS))):
         key = _next_groq_key()
@@ -378,8 +377,8 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
                 "temperature": "0.0",
                 "response_format": "json",
             }
-            if language and language.lower() != "auto":
-                data["language"] = language.lower()[:2]
+            if lang_code and lang_code != "auto":
+                data["language"] = lang_code[:2]
 
             headers = {"Authorization": f"Bearer {key}"}
             async with httpx.AsyncClient(timeout=25.0) as client:
@@ -398,28 +397,40 @@ async def _whisper_transcribe_bytes(audio_bytes: bytes, filename: str, language:
 
 
 async def _faithful_polish_transcript(raw_text: str, source_lang: Optional[str] = None) -> str:
-    if not raw_text or len(raw_text.strip()) < 2:
-        return raw_text.strip()
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return ""
+
+    # If user selected Arabic source and output has Latin characters, skip LLM re-writing so it doesn't invent foreign words
+    if (source_lang or "").lower().startswith("ar") and re.search(r"[A-Za-z]{2,}", cleaned):
+        return cleaned
+
+    # Keep short utterances direct to avoid model hallucination
+    if len(cleaned) < 6:
+        return cleaned
+
     sys_prompt = (
-        "You are a strict speech transcript cleaner. "
-        "Fix obvious spelling/orthographic errors or mixed Tunisian/French/Arabic word boundaries while keeping 100% of the speaker's exact meaning and words. "
-        "NEVER add new sentences, answers, guesses, or extra explanations. Output ONLY the cleaned transcript."
+        "You are a strict speech transcript formatter. "
+        "Keep ONLY the speaker's exact words and meaning. "
+        "Do NOT add greetings, polite wishes, extra sentences, or explanations. "
+        "Output ONLY the exact spoken text."
     )
     try:
-        cleaned, _ = await _run_chat_with_fallback(
+        polished, _ = await _run_chat_with_fallback(
             messages=[
                 {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": f"Source hint: {source_lang or 'auto'}\nRaw: {raw_text}"},
+                {"role": "user", "content": cleaned},
             ],
             is_vision=False,
             temperature=0.0,
-            max_tokens=300,
+            max_tokens=200,
         )
-        if len(cleaned) > max(120, len(raw_text) * 2 + 40):
-            return raw_text.strip()
-        return cleaned.strip()
+        polished = polished.strip()
+        if not polished or len(polished) > max(80, len(cleaned) * 2 + 20):
+            return cleaned
+        return polished
     except Exception:
-        return raw_text.strip()
+        return cleaned
 
 
 async def _translate_text_strict(text: str, target_lang: str, source_lang: Optional[str] = None) -> str:
@@ -428,10 +439,9 @@ async def _translate_text_strict(text: str, target_lang: str, source_lang: Optio
     target_label = _lang_label(target_lang)
     source_label = _lang_label(source_lang) if source_lang and source_lang != "auto" else "detected language"
     sys_prompt = (
-        f"You are a professional translator. Translate the input from {source_label} completely into {target_label}. "
-        f"Every single sentence and phrase MUST be rendered in {target_label}. "
-        f"Do NOT leave untranslated sentences in the source language unless it is a proper name/brand. "
-        f"Do NOT add commentary, notes, or prefixes. Output ONLY the translated text."
+        f"Translate the exact input text from {source_label} into {target_label}. "
+        f"Match the length and exact meaning of the input without adding extra greetings or sentences. "
+        f"Output ONLY the translation in {target_label}."
     )
     reply, _ = await _run_chat_with_fallback(
         messages=[
@@ -439,8 +449,8 @@ async def _translate_text_strict(text: str, target_lang: str, source_lang: Optio
             {"role": "user", "content": text.strip()},
         ],
         is_vision=False,
-        temperature=0.2,
-        max_tokens=1200,
+        temperature=0.1,
+        max_tokens=900,
     )
     return reply.strip()
 
@@ -493,7 +503,7 @@ def _extract_audio_from_video_bytes(video_bytes: bytes, suffix: str = ".mp4") ->
 
 @app.get("/")
 async def root() -> Dict[str, Any]:
-    return {"status": "ok", "service": "Chat-Core", "version": "2.2.0"}
+    return {"status": "ok", "service": "Chat-Core", "version": "2.3.0"}
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
