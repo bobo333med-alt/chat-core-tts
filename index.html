@@ -582,7 +582,7 @@
       <div id="callBanner" class="call-banner">
         <span id="callBannerText">📞 رنين...</span>
         <div class="friend-actions">
-          <button id="acceptCallBtn" class="btn btn-sm btn-success" style="display:none;" onclick="acceptIncomingCall()">رد</button>
+          <button id="acceptCallBtn" class="btn btn-sm btn-success" onclick="acceptIncomingCall()">رد</button>
           <button id="endCallBtn" class="btn btn-sm btn-danger" onclick="endOrRejectCall()">إنهاء</button>
         </div>
       </div>
@@ -605,9 +605,15 @@
         </div>
 
         <div class="controls-row">
-          <input id="roomCodeInput" type="text" placeholder="Room Code (e.g. ROOM_01)" style="width:155px;" />
+          <input id="roomCodeInput" type="text" placeholder="Room Code (e.g. ROOM_01)" style="width:140px;" />
+          <select id="ringtoneSelect" title="Sonnerie" style="width:120px;">
+            <option value="classic">🔔 Sonnerie 1</option>
+            <option value="modern">🎵 Sonnerie 2</option>
+            <option value="chime">🎶 Sonnerie 3</option>
+            <option value="urgent">🚨 Sonnerie 4</option>
+          </select>
           <button class="btn btn-sm btn-secondary" onclick="connectRemoteRoom()">ربط</button>
-          <button class="btn btn-sm btn-secondary" onclick="simulateIncomingRing()">🔔 تجربة رنين</button>
+          <button class="btn btn-sm btn-secondary" onclick="simulateIncomingRing()">📲 مكالمة واردة</button>
         </div>
       </div>
 
@@ -646,7 +652,6 @@
       <div id="remoteStatus" class="status-line"></div>
     </section>
 
-    <!-- Shared Hidden File Inputs -->
     <input id="sharedImageInput" class="hidden-input" type="file" accept="image/*" onchange="handleImageSelected(event)" />
     <input id="sharedVideoInput" class="hidden-input" type="file" accept="video/*" onchange="handleVideoSelected(event)" />
     <input id="sharedFileInput" class="hidden-input" type="file" accept="*/*" onchange="handleAnyFileSelected(event)" />
@@ -820,6 +825,20 @@
       document.getElementById("remoteTransBtn").textContent = modeState.remote.translationEnabled ? dict.transOn : dict.transOff;
     }
 
+    async function requestPushPermissionIfNeeded() {
+      if ("Notification" in window && Notification.permission === "default") {
+        try { await Notification.requestPermission(); } catch (_) {}
+      }
+    }
+
+    function triggerSystemCallNotification(title, body) {
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(title, { body });
+        } catch (_) {}
+      }
+    }
+
     function openScreen(screenId) {
       stopSpeechPlayback();
       setVideoBusy("f2f", false);
@@ -828,6 +847,7 @@
       document.getElementById(screenId).classList.add("active");
       if (screenId === "screenRemote") {
         renderFriendsList();
+        requestPushPermissionIfNeeded();
       }
     }
 
@@ -882,7 +902,6 @@
       banner.classList.toggle("visible", Boolean(busy));
     }
 
-    /* Friends & Friend Requests */
     function sendFriendRequest() {
       const input = document.getElementById("friendQueryInput");
       const val = input.value.trim();
@@ -952,26 +971,37 @@
       });
     }
 
-    /* Ringtone & Call Controls */
+    /* Ringtone & Call Controls with Sonnerie Options */
     function playRingtoneBeep() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const tone = (document.getElementById("ringtoneSelect") && document.getElementById("ringtoneSelect").value) || "classic";
+        const now = audioCtx.currentTime;
+
+        const freqs = {
+          classic: [740, 880],
+          modern: [523, 659],
+          chime: [987, 784],
+          urgent: [1046, 830],
+        }[tone] || [740, 880];
+
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(740, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        osc.type = tone === "urgent" ? "square" : "sine";
+        osc.frequency.setValueAtTime(freqs[0], now);
+        osc.frequency.setValueAtTime(freqs[1], now + 0.14);
+        gain.gain.setValueAtTime(0.06, now);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.25);
+        osc.start(now);
+        osc.stop(now + 0.28);
       } catch (_) {}
     }
 
     function startRingtone() {
       stopRingtone();
       playRingtoneBeep();
-      ringInterval = setInterval(playRingtoneBeep, 1200);
+      ringInterval = setInterval(playRingtoneBeep, 1100);
     }
 
     function stopRingtone() {
@@ -988,17 +1018,19 @@
       document.getElementById("callBannerText").textContent = kind === "video" ? `📹 اتصال فيديو مع ${target}...` : `📞 رنين على ${target}...`;
       banner.classList.add("visible", "ringing");
       startRingtone();
+      triggerSystemCallNotification("Chat-Core Call", `Outgoing ${kind} call to ${target}`);
       if (wsSocket && wsSocket.readyState === WebSocket.OPEN) {
         wsSocket.send(JSON.stringify({ type: "call-ring", callType: kind, to: target }));
       }
     }
 
-    function simulateIncomingRing() {
+    function simulateIncomingRing(fromLabel = "مكالمة واردة") {
       const banner = document.getElementById("callBanner");
-      document.getElementById("callBannerText").textContent = "📲 مكالمة واردة... رنين";
+      document.getElementById("callBannerText").textContent = `📲 ${fromLabel} — رنين`;
       document.getElementById("acceptCallBtn").style.display = "inline-flex";
       banner.classList.add("visible", "ringing");
       startRingtone();
+      triggerSystemCallNotification("Chat-Core Incoming Call", `${fromLabel} — اضغط للرد`);
     }
 
     function acceptIncomingCall() {
@@ -1022,7 +1054,6 @@
       setModeStatus("remote", "تم إنهاء المكالمة.");
     }
 
-    /* Hidden Replay / Mute Speech */
     function stopSpeechPlayback() {
       if (currentAudio) {
         try {
@@ -1434,11 +1465,12 @@
         try {
           const payload = JSON.parse(ev.data);
           if (payload.type === "call-ring") {
-            simulateIncomingRing();
+            simulateIncomingRing(payload.from || "مكالمة واردة");
             return;
           }
           if (payload.type === "call-end") {
             stopRingtone();
+            document.getElementById("acceptCallBtn").style.display = "none";
             document.getElementById("callBanner").classList.remove("visible", "ringing");
             return;
           }
