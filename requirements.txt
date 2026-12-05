@@ -1,3 +1,4 @@
+text
 fastapi
 uvicorn[standard]
 openai
@@ -6,4 +7,4 @@ python-multipart
 livekit-api
 edge-tts>=6.1.9
 groq
-text
+
