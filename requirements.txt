@@ -1,9 +1,5 @@
 fastapi
-uvicorn[standard]
+uvicorn
 openai
-httpx
+pydantic
 python-multipart
-livekit-api
-edge-tts>=6.1.9
-groq
-
