@@ -1,5 +1,10 @@
+Requirements.txt
+
+
 fastapi
-uvicorn
-groq
-edge-tts
-websockets
+uvicorn[standard]
+openai
+httpx
+python-multipart
+livekit-api
+edge-tts>=6.1.9
