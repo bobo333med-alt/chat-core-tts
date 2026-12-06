@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" id="htmlRoot">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Chat-Core Messenger</title>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<style>
+:root{--bg:#0d1b3e;--glass:rgba(255,255,255,0.05);--border:rgba(255,255,255,0.15);--text:#fff;--cyan:#00f0ff;--green:#10b981;--purple:#6366f1;}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',Tahoma,sans-serif}
+body{background:radial-gradient(circle at 50% 0%, #1a2a6c 0%, #0d1b3e 50%, #050a1f 100%);color:var(--text);height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+
+/* Auth */
+#authOverlay{position:fixed;inset:0;background:rgba(13,27,62,0.95);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px}
+.auth-box{background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--border);padding:30px 20px;border-radius:20px;width:100%;max-width:350px;text-align:center}
+.auth-box h1{color:var(--cyan);margin-bottom:20px}
+.auth-input{width:100%;padding:14px;margin-bottom:15px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.4);color:#fff;outline:none}
+.auth-btn{width:100%;padding:14px;border-radius:10px;border:none;background:linear-gradient(135deg,#00b09b,#96c93d);color:#fff;font-weight:bold;cursor:pointer}
+.social-btn{width:100%;padding:12px;margin-top:10px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.1);color:#fff;cursor:pointer}
+
+/* Landing */
+#landingOverlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;z-index:999}
+.mode-btn{padding:16px 20px;font-size:16px;border-radius:15px;border:1px solid var(--border);color:#fff;cursor:pointer;width:100%;max-width:280px;font-weight:bold;background:var(--glass);transition:0.3s}
+.mode-btn:active{transform:scale(0.95)}
+#btnLocal{border-color:rgba(138,43,226,0.5);background:linear-gradient(90deg,rgba(138,43,226,0.2),transparent)}
+#btnRemote{border-color:rgba(16,185,129,0.5);background:linear-gradient(90deg,rgba(16,185,129,0.2),transparent)}
+#btnLogout{border-color:rgba(255,69,0,0.5);background:linear-gradient(90deg,rgba(255,69,0,0.2),transparent);margin-top:20px}
+
+/* Join Room */
+#remoteJoinOverlay{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;z-index:998;background:rgba(13,27,62,0.95)}
+.join-form{display:flex;flex-direction:column;gap:12px;width:100%;max-width:320px;background:var(--glass);padding:25px 20px;border-radius:20px;border:1px solid var(--border)}
+.join-form input,.join-form select{padding:14px;border-radius:10px;border:1px solid var(--border);background:rgba(0,0,0,0.4);color:#fff;outline:none}
+.join-form button{padding:14px;border-radius:10px;border:none;color:#fff;font-weight:bold;cursor:pointer}
+#createRoomBtn{background:linear-gradient(135deg,#11998e,#38ef7d)}
+#joinRoomBtn{background:linear-gradient(135deg,#4568dc,#b06ab3)}
+#backToLandingBtn{background:transparent;border:1px solid var(--border)}
+
+/* Messenger UI */
+#messengerUI{display:none;flex-direction:column;height:100%;width:100%}
+.msg-header{display:flex;align-items:center;gap:10px;padding:10px 15px;background:rgba(26,42,108,0.8);border-bottom:1px solid var(--border);backdrop-filter:blur(10px)}
+.msg-header button{background:transparent;border:none;color:var(--cyan);font-size:20px;cursor:pointer}
+.msg-header .title{flex:1;font-weight:bold}
+.msg-header .title small{display:block;font-size:11px;color:var(--green)}
+.msg-actions button{background:var(--glass);border:1px solid var(--border);color:#fff;border-radius:50%;width:40px;height:40px;margin-left:5px;cursor:pointer}
+
+.msg-list{flex:1;overflow-y:auto;padding:15px;display:flex;flex-direction:column;gap:10px}
+.bubble{max-width:80%;padding:10px 14px;border-radius:15px;font-size:15px;line-height:1.5;position:relative;word-wrap:break-word;cursor:pointer}
+.bubble.mine{align-self:flex-start;background:linear-gradient(135deg,#6366f1,#4f46e5);border-bottom-left-radius:3px}
+.bubble.theirs{align-self:flex-end;background:linear-gradient(135deg,#10b981,#059669);border-bottom-right-radius:3px}
+.bubble.bot{align-self:center;background:rgba(0,0,0,0.5);border:1px solid var(--border);font-size:13px;font-style:italic;cursor:default}
+.bubble .time{font-size:10px;opacity:0.7;margin-top:4px;display:block;text-align:left}
+.bubble img{max-width:100%;border-radius:8px;margin-top:5px}
+
+.msg-input-area{display:flex;align-items:center;gap:8px;padding:10px;background:rgba(26,42,108,0.8);border-top:1px solid var(--border)}
+.msg-input-area input{flex:1;padding:12px 15px;border-radius:20px;border:1px solid var(--border);background:rgba(0,0,0,0.4);color:#fff;outline:none}
+.msg-input-area button{width:44px;height:44px;border-radius:50%;border:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+#msgMic{background:var(--green)}
+#msgMic.recording{background:#ef4444;animation:pulse 0.8s infinite}
+#msgSend{background:var(--purple)}
+#msgMedia{background:#f59e0b}
+
+@keyframes pulse{50%{transform:scale(1.1)}}
+
+/* Video Container */
+#videoContainer{display:none;position:fixed;top:60px;right:20px;width:150px;height:200px;background:#000;border-radius:12px;border:2px solid var(--cyan);z-index:1000;overflow:hidden}
+#remoteVideo{width:100%;height:100%;object-fit:cover}
+#localVideo{position:absolute;bottom:5px;right:5px;width:50px;height:60px;object-fit:cover;border-radius:8px;border:1px solid #fff}
+
+/* Image Preview */
+#imagePreviewContainer{display:none;position:absolute;bottom:70px;right:10px;background:var(--glass);padding:5px;border-radius:10px;z-index:100}
+#imagePreview{width:50px;height:50px;border-radius:8px;object-fit:cover}
+</style>
+</head>
+<body>
+
+<!-- Auth -->
+<div id="authOverlay">
+  <div class="auth-box">
+    <h1>🌐 Chat-Core</h1>
+    <input type="email" id="authEmail" class="auth-input" placeholder="البريد الإلكتروني">
+    <input type="password" id="authPassword" class="auth-input" placeholder="كلمة المرور">
+    <button id="authSubmitBtn" class="auth-btn" onclick="handleEmailAuth()">دخول / تسجيل</button>
+    <button class="social-btn" onclick="loginWithGoogle()">🌐 Google</button>
+    <button class="social-btn" onclick="loginWithGithub()">🐙 GitHub</button>
+  </div>
+</div>
+
+<!-- Landing -->
+<div id="landingOverlay" style="display:none">
+  <h1 style="color:var(--cyan);margin-bottom:20px">🌐 Chat-Core</h1>
+  <button class="mode-btn" id="btnLocal">🌐 Face-to-Face</button>
+  <button class="mode-btn" id="btnRemote">💬 Messenger (Remote)</button>
+  <button class="mode-btn" id="btnLogout">🚪 تسجيل الخروج</button>
+</div>
+
+<!-- Join Room (Messenger) -->
+<div id="remoteJoinOverlay">
+  <h2 style="margin-bottom:15px">💬 Messenger</h2>
+  <div class="join-form">
+    <select id="playerLang">
+      <option value="ar">🇹🇳 العربية</option><option value="fr">🇫🇷 Français</option><option value="en">🇬🇧 English</option>
+      <option value="de">🇩🇪 Deutsch</option><option value="tr">🇹🇷 Türkçe</option><option value="it">🇮🇹 Italiano</option>
+    </select>
+    <button id="createRoomBtn">➕ إنشاء غرفة دردشة</button>
+    <div style="text-align:center;color:rgba(255,255,255,0.5);font-size:13px;margin:5px 0">أو</div>
+    <div style="display:flex;gap:8px">
+      <input type="text" id="joinCodeInput" placeholder="كود الغرفة" maxlength="6" style="flex:1;text-transform:uppercase;text-align:center">
+      <button id="joinRoomBtn">دخول</button>
+    </div>
+    <button id="backToLandingBtn">← رجوع</button>
+  </div>
+</div>
+
+<!-- Messenger UI -->
+<div id="messengerUI">
+  <div class="msg-header">
+    <button id="msgBack">←</button>
+    <div class="title">Room: <span id="roomCodeLabel">------</span><small id="peerStatus">في انتظار الطرف الآخر...</small></div>
+    <div class="msg-actions">
+      <button id="btnStartVideo">📹</button>
+      <button id="btnStartAudio">📞</button>
+    </div>
+  </div>
+  
+  <div class="msg-list" id="msgList"></div>
+  
+  <div class="msg-input-area">
+    <button id="msgMedia">📎</button>
+    <input type="text" id="msgInput" placeholder="اكتب رسالة...">
+    <button id="msgMic">🎤</button>
+    <button id="msgSend">➤</button>
+  </div>
+</div>
+
+<!-- Video Container (Floating) -->
+<div id="videoContainer">
+  <video id="remoteVideo" autoplay playsinline></video>
+  <video id="localVideo" autoplay playsinline muted></video>
+</div>
+
+<!-- Hidden Inputs -->
+<input type="file" id="msgImageUpload" accept="image/*" style="display:none">
+<div id="imagePreviewContainer">
+  <img id="imagePreview" src="">
+</div>
+
+<script>
+'use strict';
+const firebaseConfig = {
+  apiKey: "AIzaSyCCp08HOuP4vpXlvBkzjOgGAwQoeTsOKJ8",
+  authDomain: "chat-core-app.firebaseapp.com",
+  projectId: "chat-core-app",
+  storageBucket: "chat-core-app.firebasestorage.app",
+  messagingSenderId: "216958872856",
+  appId: "1:216958872856:web:f03d559611b327c91b426d"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+
+const BASE_URL = "https://chat-core-tts.onrender.com";
+const WS_BASE = BASE_URL.replace('https://', 'wss://').replace('http://', 'ws://');
+
+const $ = id => document.getElementById(id);
+let currentUser = null, myLang = 'ar', currentRoomCode = '';
+let ws = null, pc = null, localStream = null;
+let attachedImageBase64 = null;
+
+// --- Auth ---
+function handleEmailAuth() {
+  const email = $('authEmail').value, pass = $('authPassword').value;
+  if(!email || !pass) return alert("ادخل البريد وكلمة المرور");
+  auth.signInWithEmailAndPassword(email, pass).catch(() => {
+    auth.createUserWithEmailAndPassword(email, pass).catch(e => alert(e.message));
+  });
+}
+function loginWithGoogle(){ auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()); }
+function loginWithGithub(){ auth.signInWithRedirect(new firebase.auth.GithubAuthProvider()); }
+function logoutUser(){ auth.signOut().then(()=>window.location.reload()); }
+
+auth.onAuthStateChanged(user => {
+  if(user) {
+    currentUser = user;
+    $('authOverlay').style.display = 'none';
+    $('landingOverlay').style.display = 'flex';
+  } else {
+    currentUser = null;
+    $('authOverlay').style.display = 'flex';
+    $('landingOverlay').style.display = 'none';
+    $('messengerUI').style.display = 'none';
+  }
+});
+
+$('btnLogout').onclick = logoutUser;
+$('btnLocal').onclick = () => alert("هذا الوضع قيد التطوير في هذه النسخة، استخدم Messenger");
+$('btnRemote').onclick = () => { $('landingOverlay').style.display='none'; $('remoteJoinOverlay').style.display='flex'; };
+$('backToLandingBtn').onclick = () => { $('remoteJoinOverlay').style.display='none'; $('landingOverlay').style.display='flex'; };
+
+// --- Messenger Logic ---
+$('createRoomBtn').onclick = async () => {
+  myLang = $('playerLang').value;
+  try {
+    const res = await fetch(BASE_URL + '/rooms/create', { method: 'POST' });
+    const data = await res.json();
+    currentRoomCode = data.code;
+    enterMessenger();
+  } catch(e) { alert("فشل إنشاء الغرفة. تأكد من تشغيل الخادم."); }
+};
+
+$('joinRoomBtn').onclick = () => {
+  myLang = $('playerLang').value;
+  const code = $('joinCodeInput').value.trim().toUpperCase();
+  if(!code) return alert("ادخل كود الغرفة");
+  currentRoomCode = code;
+  enterMessenger();
+};
+
+$('msgBack').onclick = () => {
+  if(ws) ws.close();
+  if(pc) pc.close();
+  if(localStream) localStream.getTracks().forEach(t=>t.stop());
+  $('messengerUI').style.display = 'none';
+  $('landingOverlay').style.display = 'flex';
+  $('msgList').innerHTML = '';
+  $('videoContainer').style.display = 'none';
+};
+
+function enterMessenger() {
+  $('remoteJoinOverlay').style.display = 'none';
+  $('messengerUI').style.display = 'flex';
+  $('roomCodeLabel').textContent = currentRoomCode;
+  connectWS();
+}
+
+function connectWS() {
+  ws = new WebSocket(WS_BASE + '/ws/room/' + currentRoomCode);
+  ws.onopen = () => { $('peerStatus').textContent = "متصل - في انتظار الطرف الآخر"; };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if(msg.type === 'peer_joined') $('peerStatus').textContent = "الطرف الآخر متصل الآن 🟢";
+    else if(msg.type === 'peer_left') $('peerStatus').textContent = "الطرف الآخر غادر 🔴";
+    else if(msg.type === 'chat') addBubble(msg.text, 'theirs', msg.lang);
+    else if(msg.type === 'chat_media') addBubble('', 'theirs', msg.lang, msg.data);
+    else if(msg.type === 'rtc-offer') handleOffer(msg.offer);
+    else if(msg.type === 'rtc-answer') pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+    else if(msg.type === 'rtc-ice') pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(()=>{});
+  };
+}
+
+function addBubble(text, type, lang, imgBase64=null) {
+  const div = document.createElement('div');
+  div.className = 'bubble ' + type;
+  const time = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+  
+  let content = text ? `<div>${text}</div>` : '';
+  if(imgBase64) content += `<img src="${imgBase64}">`;
+  
+  div.innerHTML = `${content}<span class="time">${time}</span>`;
+  
+  // ميزة الترجمة: لو ضغطت على الرسالة تترجمها
+  if(text) {
+    div.onclick = async () => {
+      const target = prompt("ترجمة الرسالة إلى (ar/fr/en)?", myLang);
+      if(!target) return;
+      const originalText = div.querySelector('div').innerText;
+      const res = await fetch(BASE_URL + '/chat', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ messages: [{role:'system', content:`Translate to ${target}. Output ONLY translation.`}, {role:'user', content:originalText}], is_translation: true })
+      });
+      const data = await res.json();
+      addBubble(`↳ [${target}] ${data.reply}`, 'bot');
+    };
+  }
+  $('msgList').appendChild(div);
+  $('msgList').scrollTop = $('msgList').scrollHeight;
+}
+
+function sendMsg() {
+  const text = $('msgInput').value.trim();
+  if(!text && !attachedImageBase64) return;
+  
+  if(text) {
+    addBubble(text, 'mine', myLang);
+    if(ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'chat', text, lang: myLang}));
+    $('msgInput').value = '';
+  }
+  
+  if(attachedImageBase64) {
+    addBubble('', 'mine', myLang, attachedImageBase64);
+    if(ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'chat_media', data: attachedImageBase64, lang: myLang}));
+    attachedImageBase64 = null;
+    $('imagePreviewContainer').style.display = 'none';
+  }
+}
+
+$('msgSend').onclick = sendMsg;
+$('msgInput').onkeydown = e => { if(e.key === 'Enter') sendMsg(); };
+
+// --- Media (Images) ---
+$('msgMedia').onclick = () => $('msgImageUpload').click();
+$('msgImageUpload').onchange = e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    // نضغط الصورة باش تكون خفيفة
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const MAX = 800;
+      let w = img.width, h = img.height;
+      if(w > MAX) { h = h * MAX / w; w = MAX; }
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      attachedImageBase64 = canvas.toDataURL('image/jpeg', 0.7);
+      $('imagePreview').src = attachedImageBase64;
+      $('imagePreviewContainer').style.display = 'block';
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+// --- Mic (Voice Translation) ---
+let mediaRecorder = null, audioChunks = [], startTime = 0;
+$('msgMic').onclick = async () => {
+  if(mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+    $('msgMic').classList.remove('recording');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t=>t.stop());
+      const blob = new Blob(audioChunks, {type: 'audio/webm'});
+      const fd = new FormData();
+      fd.append('file', blob, 'audio.webm');
+      fd.append('target_lang', myLang);
+      fd.append('language', myLang);
+      fd.append('duration_ms', String(Date.now() - startTime));
+      
+      addBubble("⏳ جاري استخراج الصوت وترجمته...", 'bot');
+      try {
+        const res = await fetch(BASE_URL + '/transcribe', {method:'POST', body:fd});
+        const data = await res.json();
+        $('msgList').lastChild.remove(); // نحذف رسالة التحميل
+        if(data.original) {
+          // نعرضو النص الأصلي ونبعثوه
+          addBubble(data.original, 'mine', myLang);
+          if(ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'chat', text: data.original, lang: myLang}));
+        } else {
+          addBubble("⚠️ لم يتم التعرف على صوت واضح", 'bot');
+        }
+      } catch(err) { addBubble("⚠️ فشل الاتصال بالخادم", 'bot'); }
+    };
+    mediaRecorder.start();
+    startTime = Date.now();
+    $('msgMic').classList.add('recording');
+  } catch(e) { alert("تعذر الوصول للمايك"); }
+};
+
+// --- WebRTC (Video/Audio Calls) ---
+async function startCall() {
+  if(!localStream) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({video: true, audio: true});
+      $('localVideo').srcObject = localStream;
+      $('videoContainer').style.display = 'block';
+    } catch(e) { return alert("تعذر الوصول للكاميرا"); }
+  }
+  if(!pc) {
+    pc = new RTCPeerConnection({ iceServers: [{urls: 'stun:stun.l.google.com:19302'}] });
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.ontrack = ev => { $('remoteVideo').srcObject = ev.streams[0]; };
+    pc.onicecandidate = ev => {
+      if(ev.candidate && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'rtc-ice', candidate: ev.candidate}));
+    };
+  }
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  ws.send(JSON.stringify({type:'rtc-offer', offer}));
+}
+
+async function handleOffer(offer) {
+  if(!localStream) await startCall();
+  await pc.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  ws.send(JSON.stringify({type:'rtc-answer', answer}));
+}
+
+$('btnStartVideo').onclick = startCall;
+$('btnStartAudio').onclick = startCall;
+</script>
+</body>
+</html>
