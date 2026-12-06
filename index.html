@@ -136,7 +136,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
 </head>
 <body>
 
-<!-- Auth -->
 <div id="authOverlay">
   <div class="auth-lang-switch">
     <button class="lang-btn active" onclick="changeAuthLang('ar')">AR</button>
@@ -160,7 +159,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
 
 <button id="floatingMicBtn"><svg viewBox="0 0 24 24" width="30" height="30" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
 
-<!-- Landing (بدون Meeting) -->
 <div class="overlay" id="landingOverlay" style="display:none">
   <h1>🌐 Chat-Core</h1>
   <p style="color:rgba(255,255,255,.6);font-size:14px;margin-bottom:15px">اختر وضع التشغيل</p>
@@ -170,7 +168,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   <button class="mode-btn" id="btnLogout"><span>🚪 تسجيل الخروج</span></button>
 </div>
 
-<!-- Friends -->
 <div class="overlay" id="friendsOverlay" style="display:none">
   <h2>👥 <span id="frTitle">الأصدقاء</span></h2>
   <div class="join-form">
@@ -194,7 +191,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   </div>
 </div>
 
-<!-- Chat with friend -->
 <div class="overlay" id="chatOverlay" style="display:none;justify-content:flex-start;gap:10px;padding:15px">
   <div style="width:100%;max-width:420px;display:flex;align-items:center;gap:10px;flex-shrink:0">
     <button id="chBack">←</button>
@@ -209,7 +205,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   </div>
 </div>
 
-<!-- Remote Join -->
 <div class="overlay" id="remoteJoinOverlay" style="display:none">
   <h2>💬 Remote Mode</h2>
   <div class="join-form">
@@ -231,14 +226,12 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   </div>
 </div>
 
-<!-- Remote bar -->
 <div id="remoteBar">
   <button id="transToggleBtnRoom" class="toggle-btn active" style="font-size:11px;padding:6px 12px;border-radius:8px">🌐 ON</button>
   <div class="room-info"><span>Room: <strong id="roomCodeLabel">------</strong></span><button id="copyRoomBtn">📋 Copy</button></div>
   <span id="onlineCount">1/2</span>
 </div>
 
-<!-- Top header (Local mode) -->
 <div class="top-header" id="topHeader" style="display:none">
   <div class="top-bar">
     <div class="user-section" id="friendSection" style="display:none">
@@ -264,7 +257,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   </div>
 </div>
 
-<!-- Extra controls (Local mode) -->
 <div class="extra-controls" id="extraControls" style="display:none">
   <button id="transToggleBtnLocal" class="toggle-btn active">🌐 Translator ON</button>
   <select id="voiceSelect">
@@ -274,14 +266,12 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   <button id="backBtn" class="btn-back">Back</button>
 </div>
 
-<!-- Video container (Remote mode) -->
 <div id="videoContainer">
   <video id="remoteVideo" autoplay playsinline></video>
   <video id="localVideo" autoplay playsinline muted></video>
   <div id="videoStatus">📡 متصل بالكاميرا</div>
 </div>
 
-<!-- Avatar (Local mode) -->
 <div id="avatar-wrap" style="display:none">
   <div id="avatar-container">
     <img id="avatar-logo" src="https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_718b1365.jpg" alt="Logo" onerror="this.src='https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_bb189f9b%20%281%29.jpg'">
@@ -290,7 +280,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
   <button id="removeAvatarBtn">✕</button>
 </div>
 
-<!-- Chat -->
 <div class="chat-container" id="chatContainer" style="display:none">
   <div id="chat"></div>
   <button id="clearBtn"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
@@ -330,7 +319,6 @@ button.btn{padding:0;border:none;border-radius:50%;font-weight:bold;width:42px;h
 <script>
 'use strict';
 
-/* ============ Firebase ============ */
 const firebaseConfig = {
   apiKey: "AIzaSyCCp08HOuP4vpXlvBkzjOgGAwQoeTsOKJ8",
   authDomain: "chat-core-app.firebaseapp.com",
@@ -344,7 +332,6 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 let db = null;
 
-/* ============ Consts ============ */
 const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
 const SERVER_URL = BASE_SERVER_URL + "/chat";
 const TTS_URL = BASE_SERVER_URL + "/tts";
@@ -375,7 +362,6 @@ const transToggleBtnRoom = $('transToggleBtnRoom');
 const transToggleBtnLocal = $('transToggleBtnLocal');
 const voiceSelect = $('voiceSelect');
 
-/* ============ Auth ============ */
 let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
 const AUTH_TRANS = {
   'ar':{loginTitle:'تسجيل الدخول',registerTitle:'إنشاء حساب جديد',email:'البريد الإلكتروني',pass:'كلمة المرور',btnLogin:'دخول',btnRegister:'تسجيل',toggleToReg:'إنشاء حساب جديد',toggleToLogin:'لديك حساب؟ سجل دخولك',or:'أو',google:'تسجيل الدخول بواسطة Google',github:'تسجيل الدخول بواسطة GitHub',twitter:'تسجيل الدخول بواسطة X'},
@@ -432,7 +418,6 @@ auth.onAuthStateChanged(user=>{
 changeAuthLang(localStorage.getItem('authLang')||'ar');
 $('btnLogout').addEventListener('click', logoutUser);
 
-/* ============ UI state ============ */
 let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
@@ -501,7 +486,6 @@ function compressImage(b64, maxW=800, q=0.7){
   });
 }
 
-/* ============ TTS via backend ============ */
 async function speak(text, lang){
   const clean = cleanTextForTTS(text);
   if(!clean) return;
@@ -526,7 +510,6 @@ function stopAudio(){
   isBotTalking = false;
 }
 
-/* ============ UI mode switch ============ */
 const UI_ELEMENTS = ['topHeader','extraControls','chatContainer','inputRow','status','avatar-wrap'];
 function setModeUI(mode){
   appMode = mode;
@@ -596,7 +579,6 @@ function setTranslatorMode(on){
 transToggleBtnRoom.addEventListener('click', ()=>setTranslatorMode(!isTranslatorMode));
 transToggleBtnLocal.addEventListener('click', ()=>setTranslatorMode(!isTranslatorMode));
 
-/* ============ Local mode: mic + transcribe ============ */
 async function toggleLocalMic(speaker){
   if(isLocalProcessing) return;
   unlockAudio();
@@ -671,7 +653,6 @@ function unlockMics(){ micA.disabled=false; micB.disabled=false; micA.classList.
 micA.addEventListener('click', ()=>toggleLocalMic('A'));
 micB.addEventListener('click', ()=>toggleLocalMic('B'));
 
-/* ============ AI ask ============ */
 function buildSystemPrompt(targetLang, sourceLang){
   if(isTranslatorMode){
     return `You are an expert translator. Translate the user's text from ${langNameFor(sourceLang)} to ${langNameFor(targetLang)}. Preserve tone. Output ONLY the translation.`;
@@ -698,7 +679,6 @@ async function ask(text, sourceLang, targetLang, speaker){
   finally{ setBusy(false); }
 }
 
-/* ============ Remote: rooms + WS + WebRTC ============ */
 $('createRoomBtn').addEventListener('click', createRoom);
 $('joinRoomBtn').addEventListener('click', joinRoom);
 $('copyRoomBtn').addEventListener('click', ()=>{
@@ -762,31 +742,14 @@ function connectWS(code){
 
 function handleWSMessage(msg){
   switch(msg.type){
-    case 'peer_joined':
-      startVideoCall(true);
-      break;
-    case 'rtc-offer':
-      handleOffer(msg.offer);
-      break;
-    case 'rtc-answer':
-      if(pc) pc.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(()=>{});
-      break;
-    case 'rtc-ice':
-      if(pc) pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(()=>{});
-      else iceCandidatesQueue.push(msg.candidate);
-      break;
-    case 'chat':
-      addMsg('Friend: '+msg.text, 'user-b', msg.lang||'auto');
-      break;
-    case 'chat_media':
-      addMsg('', 'user-b', msg.lang||'auto', msg.data);
-      break;
-    case 'peer_left':
-      addMsg('⚠️ غادر الطرف الآخر', 'bot');
-      break;
-    case 'error':
-      addMsg('⚠️ '+msg.message, 'bot');
-      break;
+    case 'peer_joined': startVideoCall(true); break;
+    case 'rtc-offer': handleOffer(msg.offer); break;
+    case 'rtc-answer': if(pc) pc.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(()=>{}); break;
+    case 'rtc-ice': if(pc) pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(()=>{}); else iceCandidatesQueue.push(msg.candidate); break;
+    case 'chat': addMsg('Friend: '+msg.text, 'user-b', msg.lang||'auto'); break;
+    case 'chat_media': addMsg('', 'user-b', msg.lang||'auto', msg.data); break;
+    case 'peer_left': addMsg('⚠️ غادر الطرف الآخر', 'bot'); break;
+    case 'error': addMsg('⚠️ '+msg.message, 'bot'); break;
   }
 }
 
@@ -824,7 +787,6 @@ async function startVideoCall(isCaller){
         ws.send(JSON.stringify({type:'rtc-ice', candidate:ev.candidate}));
       }
     };
-    // flush queued candidates
     while(iceCandidatesQueue.length && pc){
       pc.addIceCandidate(new RTCIceCandidate(iceCandidatesQueue.shift())).catch(()=>{});
     }
@@ -849,7 +811,6 @@ function sendRemoteMessage(text){
   }
 }
 
-/* Remote mic toggle */
 async function ensureMicStream(){
   if(localStream) return localStream;
   try{
@@ -872,7 +833,6 @@ async function toggleRemoteMic(){
 remoteMicBtn.addEventListener('click', toggleRemoteMic);
 floatingMicBtn.addEventListener('click', toggleRemoteMic);
 
-/* Manual translation (Remote mode) */
 async function startManualTranslation(){
   if(isManualTranslating) return;
   try{
@@ -900,8 +860,6 @@ async function startManualTranslation(){
         const blob = new Blob(chunks, {type:mt});
         const fd = new FormData();
         fd.append('file', blob, 'audio.webm');
-        // target: ما نعرف لغة الطرف الآخر — نستخدم langB المحلي؟ هنا نحتاج نرسل translation للطرف الآخر
-        // قرار: نبعث الأصل، والطرف الآخر يستقبل ويترجم بنفسه عند العرض (أو نعرض translation محلية)
         fd.append('target_lang', langB.value);
         fd.append('language', myLang);
         fd.append('duration_ms', String(dur));
@@ -960,7 +918,6 @@ function stopManualTranslation(){
   updateTranslatorUI();
 }
 
-/* send button */
 sendBtn.addEventListener('click', ()=>{
   const t = inputEl.value.trim();
   if(appMode==='remote'){
@@ -988,7 +945,6 @@ toggleCamBtn.addEventListener('click', ()=>{
   if(localStream){ const vt = localStream.getVideoTracks()[0]; if(vt) vt.enabled = isCameraOn; }
 });
 
-/* Avatar */
 uploadBtn.addEventListener('click', ()=>{ videoAvatarUpload.value=''; videoAvatarUpload.click(); });
 videoAvatarUpload.addEventListener('change', e=>{
   const f = e.target.files[0]; if(!f) return;
@@ -1005,7 +961,6 @@ removeAvatarBtn.addEventListener('click', e=>{
   if(currentAvatarObjectUrl){ URL.revokeObjectURL(currentAvatarObjectUrl); currentAvatarObjectUrl=null; }
 });
 
-/* Media menus */
 mediaBtn.addEventListener('click', e=>{
   e.stopPropagation(); musicMenu.style.display='none';
   if(actionMenu.style.display==='flex') actionMenu.style.display='none';
@@ -1082,7 +1037,6 @@ galleryUpload.addEventListener('change', handleImage);
 cameraUpload.addEventListener('change', handleImage);
 cancelImageBtn.addEventListener('click', e=>{ e.stopPropagation(); attachedImageBase64=null; imagePreviewContainer.style.display='none'; setStatus('Attachment removed.'); });
 
-/* Music */
 audioUpload.addEventListener('change', e=>{
   const files = e.target.files;
   for(let i=0;i<files.length;i++) playlist.push({name:files[i].name, url:URL.createObjectURL(files[i])});
@@ -1114,7 +1068,6 @@ function stopMusic(){ bgAudio.pause(); bgAudio.currentTime=0; currentSongIndex=-
 bgAudio.addEventListener('ended', ()=>{ if(playlist.length){ currentSongIndex=(currentSongIndex+1)%playlist.length; bgAudio.src=playlist[currentSongIndex].url; bgAudio.play(); renderPlaylist(); } });
 bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('pause', renderPlaylist);
 
-/* Back to landing */
 backBtn.addEventListener('click', cleanupAll);
 
 async function cleanupAll(){
@@ -1134,7 +1087,6 @@ async function cleanupAll(){
   $('landingOverlay').style.display='flex';
 }
 
-/* ============ Friends ============ */
 let friendsReady = false, friendsUnsubs = [], myFriendCode = null;
 let friendsCache = [], requestsCache = [];
 let chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
@@ -1158,12 +1110,10 @@ async function initFriends(){
     myFriendCode = snap.data().code;
   }
   $('frMyCode').textContent = myFriendCode;
-  // Requests
   friendsUnsubs.push(db.collection('friendRequests').where('to','==',uid).where('status','==','pending').onSnapshot(s=>{
     requestsCache = s.docs.map(d=>({id:d.id, ...d.data()}));
     renderFriendsUI();
   }));
-  // Friendships
   friendsUnsubs.push(db.collection('friendships').where('users','array-contains',uid).onSnapshot(async s=>{
     const uids = new Set();
     s.forEach(d=>{ d.data().users.forEach(u=>{ if(u!==uid) uids.add(u); }); });
@@ -1290,7 +1240,6 @@ async function sendChatMessage(){
 $('chSend').addEventListener('click', sendChatMessage);
 $('chInput').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); sendChatMessage(); } });
 
-/* Friends UI wiring */
 $('btnFriends').addEventListener('click', ()=>{
   $('landingOverlay').style.display='none';
   $('friendsOverlay').style.display='flex';
@@ -1306,7 +1255,6 @@ $('frCopyCode').addEventListener('click', ()=>{
   if(myFriendCode) navigator.clipboard.writeText(myFriendCode).then(()=>setFrMsg('✅ تم النسخ')).catch(()=>{});
 });
 
-/* Helpers for external scripts */
 function loadScript(src){
   return new Promise((res, rej)=>{
     const s = document.createElement('script'); s.src = src; s.async = true;
@@ -1315,7 +1263,6 @@ function loadScript(src){
   });
 }
 
-/* PWA */
 if('serviceWorker' in navigator){
   window.addEventListener('load', ()=>{
     navigator.serviceWorker.register('sw.js').catch(()=>{});
