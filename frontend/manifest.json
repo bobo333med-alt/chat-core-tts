@@ -1,0 +1,14 @@
+{
+  "name": "Chat-Core",
+  "short_name": "Chat-Core",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050a1f",
+  "theme_color": "#0d1b3e",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    { "src": "https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_718b1365.jpg", "sizes": "192x192", "type": "image/jpeg" },
+    { "src": "https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_718b1365.jpg", "sizes": "512x512", "type": "image/jpeg" }
+  ]
+}
