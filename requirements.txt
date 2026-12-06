@@ -3,5 +3,4 @@ uvicorn[standard]
 openai
 httpx
 python-multipart
-livekit-api
 edge-tts>=6.1.9
