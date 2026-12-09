@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
-groq
-edge-tts>=6.1.9
+openai
 httpx
 python-multipart
+livekit-api
+edge-tts>=6.1.9
