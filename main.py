@@ -23,14 +23,11 @@ LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cl
 LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
-# ===== تعريف GROQ_KEYS قبل lifespan لإصلاح NameError =====
+# الاعتماد الكلي على Groq للاستقرار والسرعة المجانية
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
-
-# ===== أسماء نماذج Groq الصحيحة (2026) =====
-GROQ_CHAT_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
-GROQ_FAST_MODEL = "llama-3.1-8b-instant"
 GROQ_WHISPER_MODEL = "whisper-large-v3"
+GROQ_CHAT_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
 class RoomManager:
     def __init__(self):
@@ -116,7 +113,7 @@ async def lifespan(app):
         logger.info(f"✅ {len(GROQ_KEYS)} Groq key(s) loaded successfully.")
     yield
 
-app = FastAPI(title="Chat-Core API", version="22.2 Stable", lifespan=lifespan)
+app = FastAPI(title="Chat-Core API", version="22.1 Stable", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 _sessions: Dict[str, dict] = {}
@@ -153,9 +150,9 @@ class TTSRequest(BaseModel):
     voice: str = "woman"
     session_id: Optional[str] = None
 
-def get_next_key():
-    if not GROQ_KEYS: raise HTTPException(503, detail="No Groq API keys available.")
-    k = GROQ_KEYS[_api_key_idx["i"] % len(GROQ_KEYS)]
+def get_next_key(keys_list):
+    if not keys_list: raise HTTPException(503, detail="No API keys available.")
+    k = keys_list[_api_key_idx["i"] % len(keys_list)]
     _api_key_idx["i"] += 1
     return k
 
@@ -164,21 +161,18 @@ async def call_llm(messages, temperature=0.7, max_tokens=2000, timeout=30.0):
         raise HTTPException(503, detail="Groq API keys are required.")
     
     for model in GROQ_CHAT_MODELS:
-        key = get_next_key()
+        key = get_next_key(GROQ_KEYS)
         client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=timeout)
         try:
             r = await client.chat.completions.create(model=model, messages=messages, temperature=temperature, max_tokens=max_tokens)
             return r.choices[0].message.content
         except Exception as e:
-            err_str = str(e)
-            if "429" in err_str or "rate_limit" in err_str: 
+            if "429" in str(e) or "rate_limit" in str(e): 
                 await asyncio.sleep(1.0)
                 continue
-            if "404" in err_str or "not_found" in err_str:
-                continue
-            raise HTTPException(503, detail=f"LLM Error: {err_str[:200]}")
+            raise HTTPException(503, detail=f"LLM Error: {str(e)}")
     
-    raise HTTPException(503, detail="All LLM models failed.")
+    raise HTTPException(503, detail="LLM service temporarily unavailable.")
 
 async def smart_chat(messages, is_vision, temperature, max_tokens):
     return await call_llm(messages, temperature, max_tokens)
@@ -196,53 +190,31 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
     k = _cache_key(text, src_lang, tgt_lang)
     item = _trans_cache.get(k)
     if item and time.time() - item[1] < CACHE_TTL: return item[0]
-    
     try:
         result = await call_llm(
             messages=[
-                {"role": "system", "content": f"You are an expert expressive translator specializing in Arabic dialects and conversational language. Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Preserve the tone, emotion, and conversational style. Add proper punctuation and formatting. Output ONLY the translated text."},
+                {"role": "system", "content": f"Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Output ONLY the translation."},
                 {"role": "user", "content": text},
             ],
-            temperature=0.0, max_tokens=1000, timeout=30.0
+            temperature=0.0, max_tokens=800, timeout=20.0
         )
         out = (result or "").strip().strip('"').strip("'")
         if out:
             _trans_cache[k] = (out, time.time())
             return out
         return text
-    except Exception as e:
-        logger.warning(f"Translation failed: {e}")
+    except Exception:
         return text
 
-async def translate_text_chunked(text: str, src_lang: str, tgt_lang: str) -> str:
-    if not text or not text.strip() or src_lang == tgt_lang: return text
-    if len(text) < 1000:
-        return await translate_text(text, src_lang, tgt_lang)
-    chunks = []
-    current_chunk = ""
-    for sentence in text.replace('\n', ' ').split('. '):
-        if len(current_chunk) + len(sentence) < 800:
-            current_chunk += sentence + ". "
-        else:
-            if current_chunk.strip(): chunks.append(current_chunk.strip())
-            current_chunk = sentence + ". "
-    if current_chunk.strip(): chunks.append(current_chunk.strip())
-    translated_chunks = []
-    for chunk in chunks:
-        translated_chunks.append(await translate_text(chunk, src_lang, tgt_lang))
-    return " ".join(translated_chunks)
-
 HALLUCINATION_BLACKLIST = [
-    "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية", 
+    "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية",
     "الموضوعات في الوصف", "اشتركوا في القناة", "شكراً لكم", "شكرا لكم",
     "Thank you for watching", "Subscribe to", "Amara.org", "ترجمة"
 ]
 
 async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
-    if not GROQ_KEYS:
-        raise HTTPException(503, detail="Groq keys required for audio transcription.")
-    key = get_next_key()
-    client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=180.0)
+    key = get_next_key(GROQ_KEYS)
+    client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=120.0)
     with open(temp_path, "rb") as af:
         kwargs = {"model": GROQ_WHISPER_MODEL, "file": af, "temperature": 0.0, "response_format": "verbose_json"}
         if language and language in LANG_NAMES:
@@ -253,9 +225,7 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms > 0 and duration_ms < 800: 
-        if float(result.get("no_speech_prob") or 0.0) > 0.5:
-            return True, "too_short"
+    if duration_ms and duration_ms < 800: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
@@ -294,14 +264,6 @@ async def synthesize_tts(text: str, lang: str, voice: str) -> bytes:
 async def health():
     return {"ok": True, "groq_keys": len(GROQ_KEYS)}
 
-@app.get("/health/groq")
-async def health_groq():
-    if not GROQ_KEYS: return {"status": "missing"}
-    try:
-        await call_llm([{"role": "user", "content": "ping"}], temperature=0.0, max_tokens=5, timeout=10.0)
-        return {"status": "ok"}
-    except Exception as e: return {"status": "error", "detail": str(e)}
-
 @app.post("/rooms/create")
 async def create_room_endpoint():
     return {"code": await room_manager.create_room()}
@@ -317,18 +279,10 @@ async def get_token_endpoint(req: MeetingTokenRequest):
 async def chat_endpoint(req: ChatRequest):
     if not req.messages: raise HTTPException(400, detail="messages فارغة")
     messages = req.messages
-    
-    for msg in messages:
-        if isinstance(msg.get("content"), list) and not req.is_vision:
-            text_parts = [part.get("text", "") for part in msg["content"] if part.get("type") == "text"]
-            msg["content"] = " ".join(text_parts)
-
     if req.session_id and not req.is_translation:
         ctx = get_session(req.session_id)
         if ctx and messages[0].get("role") == "system": messages = [messages[0]] + ctx + messages[1:]
-        
     reply = await smart_chat(messages, req.is_vision, 0.0 if req.is_translation else 0.7, 800 if req.is_translation else 2000)
-    
     if req.session_id and not req.is_translation:
         last_user = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
         append_session(req.session_id, last_user if isinstance(last_user, str) else "[media]", reply)
@@ -357,7 +311,7 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         original = result.get("text", "").strip()
         translated = original
         if target_lang and target_lang != (language or "ar"):
-            translated = await translate_text_chunked(original, language or "ar", target_lang)
+            translated = await translate_text(original, language or "ar", target_lang)
         return {"original": original, "translated": translated, "reason": "ok"}
     except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
     finally:
@@ -392,7 +346,7 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
                 target_langs = set(u["lang"] for u in ws_users.values()) - {my_lang}
                 translations: Dict[str, str] = {my_lang: text}
                 for tgt in target_langs:
-                    translations[tgt] = await translate_text_chunked(text, my_lang, tgt)
+                    translations[tgt] = await translate_text(text, my_lang, tgt)
                 await room_manager.add_history(room_code, {"from": my_name, "original": text, "from_lang": my_lang, "translations": translations})
                 for ws, u in ws_users.items():
                     try: await ws.send_json({"type": "translated", "from_name": my_name, "from_lang": my_lang, "original": text, "translated": translations.get(u["lang"], text), "target_lang": u["lang"], "is_mine": (ws == websocket)})
