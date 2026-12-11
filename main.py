@@ -1,80 +1,230 @@
 import os
-import time 
+import time
 import asyncio
 import secrets
 import logging
 import tempfile
 import hashlib
+import sqlite3
 from contextlib import asynccontextmanager
 from typing import List, Optional, Dict, Tuple
+from pathlib import Path
 
 import edge_tts
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, JSONResponse
+from fastapi.responses import Response, FileResponse
 from pydantic import BaseModel
 from openai import AsyncOpenAI
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("whatsapp-like-chat-core")
 
-# --- إعدادات الذكاء الاصطناعي ---
+# === إعدادات قاعدة البيانات ===
+DB_PATH = "chat.db"
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(exist_ok=True)
+
+def init_db():
+    """إنشاء قاعدة البيانات والجداول"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    
+    # جدول المستخدمين
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            contact TEXT PRIMARY KEY,
+            id TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            lang TEXT DEFAULT 'ar',
+            ringtone TEXT DEFAULT 'default',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    # جدول الأصدقاء
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS friends (
+            user_contact TEXT NOT NULL,
+            friend_contact TEXT NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_contact, friend_contact),
+            FOREIGN KEY (user_contact) REFERENCES users(contact),
+            FOREIGN KEY (friend_contact) REFERENCES users(contact)
+        )
+    ''')
+    
+    # جدول الرسائل
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id TEXT NOT NULL,
+            from_contact TEXT NOT NULL,
+            text TEXT,
+            file_url TEXT,
+            file_type TEXT,
+            from_lang TEXT DEFAULT 'ar',
+            translations TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (from_contact) REFERENCES users(contact)
+        )
+    ''')
+    
+    # إنشاء فهارس
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_friends_user ON friends(user_contact)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_friends_friend ON friends(friend_contact)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id)')
+    
+    conn.commit()
+    conn.close()
+    logger.info("✅ Database initialized")
+
+# تهيئة قاعدة البيانات عند بدء التشغيل
+init_db()
+
+# === إعدادات الذكاء الاصطناعي ===
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["llama-3.1-70b-versatile", "llama-3.1-8b-instant"] # نماذج مستقرة ومجانية عبر Groq
+GROQ_TEXT_MODELS = ["llama-3.1-70b-versatile", "llama-3.1-8b-instant"]
 GROQ_FAST_MODEL = "llama-3.1-8b-instant"
 
-# --- إدارة المستخدمين والأصدقاء (في الذاكرة كنموذج أولي) ---
+# === إدارة المستخدمين ===
 class UserManager:
     def __init__(self):
-        self.users = {}  # contact (phone/email) -> {id, name, lang, ringtone, friends: [], requests: []}
         self.lock = asyncio.Lock()
 
     async def register(self, contact: str, name: str, lang: str = "ar", ringtone: str = "default"):
         async with self.lock:
-            if contact not in self.users:
-                self.users[contact] = {
-                    "id": secrets.token_hex(8),
-                    "name": name,
-                    "lang": lang,
-                    "ringtone": ringtone,
-                    "friends": [],
-                    "requests": []
+            conn = sqlite3.connect(DB_PATH)
+            cursor = conn.cursor()
+            try:
+                user_id = secrets.token_hex(8)
+                cursor.execute(
+                    "INSERT OR IGNORE INTO users (contact, id, name, lang, ringtone) VALUES (?, ?, ?, ?, ?)",
+                    (contact, user_id, name, lang, ringtone)
+                )
+                conn.commit()
+                
+                # جلب بيانات المستخدم
+                cursor.execute("SELECT * FROM users WHERE contact = ?", (contact,))
+                user = cursor.fetchone()
+                if user:
+                    return {
+                        "contact": user[0],
+                        "id": user[1],
+                        "name": user[2],
+                        "lang": user[3],
+                        "ringtone": user[4]
+                    }
+                return None
+            finally:
+                conn.close()
+
+    async def get_user(self, contact: str):
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        try:
+            cursor.execute("SELECT * FROM users WHERE contact = ?", (contact,))
+            user = cursor.fetchone()
+            if user:
+                return {
+                    "contact": user[0],
+                    "id": user[1],
+                    "name": user[2],
+                    "lang": user[3],
+                    "ringtone": user[4]
                 }
-            return self.users[contact]
+            return None
+        finally:
+            conn.close()
 
     async def send_friend_request(self, from_contact: str, to_contact: str):
         async with self.lock:
-            if to_contact in self.users and from_contact in self.users:
-                if from_contact not in self.users[to_contact]["requests"] and \
-                   from_contact not in self.users[to_contact]["friends"]:
-                    self.users[to_contact]["requests"].append(from_contact)
-                    return True
-            return False
+            conn = sqlite3.connect(DB_PATH)
+            cursor = conn.cursor()
+            try:
+                # التحقق من وجود المستخدمين
+                cursor.execute("SELECT contact FROM users WHERE contact = ?", (from_contact,))
+                if not cursor.fetchone():
+                    return False
+                cursor.execute("SELECT contact FROM users WHERE contact = ?", (to_contact,))
+                if not cursor.fetchone():
+                    return False
+                
+                # التحقق من عدم وجود طلب سابق
+                cursor.execute(
+                    "SELECT status FROM friends WHERE user_contact = ? AND friend_contact = ?",
+                    (from_contact, to_contact)
+                )
+                existing = cursor.fetchone()
+                if existing:
+                    return False
+                
+                # إضافة طلب الصداقة
+                cursor.execute(
+                    "INSERT INTO friends (user_contact, friend_contact, status) VALUES (?, ?, 'pending')",
+                    (from_contact, to_contact)
+                )
+                conn.commit()
+                return True
+            finally:
+                conn.close()
 
     async def accept_friend_request(self, user_contact: str, friend_contact: str):
         async with self.lock:
-            if user_contact in self.users and friend_contact in self.users:
-                if friend_contact in self.users[user_contact]["requests"]:
-                    self.users[user_contact]["requests"].remove(friend_contact)
-                    if friend_contact not in self.users[user_contact]["friends"]:
-                        self.users[user_contact]["friends"].append(friend_contact)
-                    if user_contact not in self.users[friend_contact]["friends"]:
-                        self.users[friend_contact]["friends"].append(user_contact)
-                    return True
-            return False
+            conn = sqlite3.connect(DB_PATH)
+            cursor = conn.cursor()
+            try:
+                # تحديث حالة الطلب إلى accepted
+                cursor.execute(
+                    "UPDATE friends SET status = 'accepted' WHERE user_contact = ? AND friend_contact = ?",
+                    (friend_contact, user_contact)
+                )
+                
+                # إضافة الصديق في الاتجاهين
+                cursor.execute(
+                    "INSERT OR IGNORE INTO friends (user_contact, friend_contact, status) VALUES (?, ?, 'accepted')",
+                    (user_contact, friend_contact)
+                )
+                cursor.execute(
+                    "INSERT OR IGNORE INTO friends (user_contact, friend_contact, status) VALUES (?, ?, 'accepted')",
+                    (friend_contact, user_contact)
+                )
+                conn.commit()
+                return cursor.rowcount > 0
+            finally:
+                conn.close()
 
     async def get_friends(self, contact: str):
-        async with self.lock:
-            if contact not in self.users: return []
-            return [self.users[f] for f in self.users[contact]["friends"] if f in self.users]
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        try:
+            cursor.execute('''
+                SELECT u.contact, u.id, u.name, u.lang, u.ringtone 
+                FROM users u
+                INNER JOIN friends f ON u.contact = f.friend_contact
+                WHERE f.user_contact = ? AND f.status = 'accepted'
+            ''', (contact,))
+            friends = []
+            for row in cursor.fetchall():
+                friends.append({
+                    "contact": row[0],
+                    "id": row[1],
+                    "name": row[2],
+                    "lang": row[3],
+                    "ringtone": row[4]
+                })
+            return friends
+        finally:
+            conn.close()
 
 user_manager = UserManager()
 
-# --- إدارة المحادثات الفردية (1-on-1) ---
+# === إدارة المحادثات ===
 class ChatManager:
     def __init__(self):
-        self.chats = {}  # chat_id -> {"history": [], "connections": {contact: websocket}}
+        self.chats = {}  # chat_id -> {"connections": {contact: websocket}}
         self.lock = asyncio.Lock()
 
     def get_chat_id(self, contact1: str, contact2: str):
@@ -83,7 +233,7 @@ class ChatManager:
     async def add_connection(self, chat_id: str, contact: str, ws: WebSocket):
         async with self.lock:
             if chat_id not in self.chats:
-                self.chats[chat_id] = {"history": [], "connections": {}}
+                self.chats[chat_id] = {"connections": {}}
             self.chats[chat_id]["connections"][contact] = ws
 
     async def remove_connection(self, chat_id: str, contact: str):
@@ -91,16 +241,48 @@ class ChatManager:
             if chat_id in self.chats and contact in self.chats[chat_id]["connections"]:
                 del self.chats[chat_id]["connections"][contact]
 
-    async def add_history(self, chat_id: str, entry: dict):
+    async def save_message(self, chat_id: str, from_contact: str, text: str, from_lang: str, translations: dict, file_url: str = None, file_type: str = None):
         async with self.lock:
-            if chat_id not in self.chats:
-                self.chats[chat_id] = {"history": [], "connections": {}}
-            self.chats[chat_id]["history"].append(entry)
-            self.chats[chat_id]["history"] = self.chats[chat_id]["history"][-50:] # الاحتفاظ بآخر 50 رسالة
+            conn = sqlite3.connect(DB_PATH)
+            cursor = conn.cursor()
+            try:
+                import json
+                cursor.execute(
+                    "INSERT INTO messages (chat_id, from_contact, text, from_lang, translations, file_url, file_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (chat_id, from_contact, text, from_lang, json.dumps(translations), file_url, file_type)
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    async def get_history(self, chat_id: str, limit: int = 50):
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        try:
+            import json
+            cursor.execute(
+                "SELECT from_contact, text, from_lang, translations, file_url, file_type, created_at FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?",
+                (chat_id, limit)
+            )
+            messages = []
+            for row in reversed(cursor.fetchall()):
+                translations = json.loads(row[3]) if row[3] else {}
+                messages.append({
+                    "from": row[0],
+                    "text": row[1],
+                    "from_lang": row[2],
+                    "translations": translations,
+                    "file_url": row[4],
+                    "file_type": row[5],
+                    "time": time.mktime(time.strptime(row[6], "%Y-%m-%d %H:%M:%S")) if row[6] else time.time()
+                })
+            return messages
+        finally:
+            conn.close()
 
 chat_manager = ChatManager()
 
-# --- نماذج البيانات (Pydantic) ---
+# === نماذج البيانات ===
 class UserRegisterRequest(BaseModel):
     contact: str
     name: str
@@ -122,7 +304,7 @@ class TTSRequest(BaseModel):
     lang: str = "ar"
     voice: str = "woman"
 
-# --- دوال المساعدة للذكاء الاصطناعي ---
+# === دوال الذكاء الاصطناعي ===
 _groq_idx = {"i": 0}
 def next_groq_key():
     if not GROQ_KEYS: raise HTTPException(503, detail="لا يوجد مفتاح Groq.")
@@ -168,7 +350,7 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
     except Exception:
         return text
 
-# --- إعداد التطبيق ---
+# === إعداد التطبيق ===
 @asynccontextmanager
 async def lifespan(app):
     if not GROQ_KEYS:
@@ -180,26 +362,36 @@ async def lifespan(app):
 app = FastAPI(title="WhatsApp-Like Chat Core", version="2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-# --- نقاط النهاية (Endpoints) ---
+# === نقاط النهاية ===
 
 @app.get("/health")
-async def health(): return {"ok": True, "users": len(user_manager.users)}
+async def health(): 
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM users")
+    user_count = cursor.fetchone()[0]
+    conn.close()
+    return {"ok": True, "users": user_count}
 
 @app.post("/users/register")
 async def register_user(req: UserRegisterRequest):
     user = await user_manager.register(req.contact, req.name, req.lang, req.ringtone)
-    return {"status": "success", "user": user}
+    if user:
+        return {"status": "success", "user": user}
+    raise HTTPException(400, detail="فشل التسجيل")
 
 @app.post("/friends/request")
 async def send_request(req: FriendRequestModel):
     success = await user_manager.send_friend_request(req.from_contact, req.to_contact)
-    if success: return {"status": "success", "message": "تم إرسال طلب الصداقة"}
-    raise HTTPException(400, detail="فشل في إرسال الطلب (تأكد من وجود المستخدم)")
+    if success: 
+        return {"status": "success", "message": "تم إرسال طلب الصداقة"}
+    raise HTTPException(400, detail="فشل في إرسال الطلب (تأكد من وجود المستخدم أو عدم وجود طلب سابق)")
 
 @app.post("/friends/accept")
 async def accept_request(req: FriendRequestModel):
     success = await user_manager.accept_friend_request(req.to_contact, req.from_contact)
-    if success: return {"status": "success", "message": "تم قبول طلب الصداقة"}
+    if success: 
+        return {"status": "success", "message": "تم قبول طلب الصداقة"}
     raise HTTPException(400, detail="فشل في قبول الطلب")
 
 @app.get("/friends/list/{contact}")
@@ -209,21 +401,27 @@ async def get_friends_list(contact: str):
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), chat_id: str = Form(...)):
-    # حفظ الملف مؤقتاً (في الإنتاج، استخدم S3 أو خادم ملفات مخصص)
     contents = await file.read()
     file_ext = os.path.splitext(file.filename)[1]
     safe_filename = f"{secrets.token_hex(8)}{file_ext}"
+    file_path = UPLOAD_DIR / safe_filename
     
-    # هنا يمكنك إضافة منطق حفظ الملف في مجلد آمن
-    # with open(f"uploads/{safe_filename}", "wb") as f:
-    #     f.write(contents)
+    with open(file_path, "wb") as f:
+        f.write(contents)
     
     return {
         "status": "success",
-        "file_url": f"/media/{safe_filename}", # رابط وهمي للعرض
+        "file_url": f"/media/{safe_filename}",
         "file_type": file.content_type,
         "chat_id": chat_id
     }
+
+@app.get("/media/{filename}")
+async def get_media(filename: str):
+    file_path = UPLOAD_DIR / filename
+    if file_path.exists():
+        return FileResponse(file_path)
+    raise HTTPException(404, detail="File not found")
 
 @app.post("/tts")
 async def tts_endpoint(req: TTSRequest):
@@ -247,7 +445,7 @@ async def tts_endpoint(req: TTSRequest):
     except Exception as e: 
         raise HTTPException(503, detail=f"TTS Error: {e}")
 
-# --- WebSocket للمحادثات الفورية مع الترجمة ---
+# === WebSocket ===
 @app.websocket("/ws/{chat_id}")
 async def ws_endpoint(websocket: WebSocket, chat_id: str):
     await websocket.accept()
@@ -255,49 +453,44 @@ async def ws_endpoint(websocket: WebSocket, chat_id: str):
     joined = False
     
     try:
-        # 1. المصادقة الأولية
         first = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
         if first.get("type") != "auth":
             await websocket.close(code=1008, reason="Auth required")
             return
         
         my_contact = first.get("contact")
-        if not my_contact or my_contact not in user_manager.users:
+        user = await user_manager.get_user(my_contact)
+        if not user:
             await websocket.close(code=1008, reason="Invalid user")
             return
 
-        # 2. التحقق من أن المحادثة صحيحة (المستخدم طرف فيها)
-        # (في التطبيق الفعلي، نتحقق أن chat_id يتطابق مع get_chat_id(my_contact, friend_contact))
-        
         await chat_manager.add_connection(chat_id, my_contact, websocket)
         joined = True
         
         # إرسال السجل القديم
-        history = chat_manager.chats.get(chat_id, {}).get("history", [])
+        history = await chat_manager.get_history(chat_id)
         await websocket.send_json({"type": "history", "data": history})
 
-        # 3. حلقة استقبال الرسائل
         while True:
             msg = await websocket.receive_json()
             if msg.get("type") == "message":
                 text = (msg.get("text") or "").strip()[:2000]
                 from_lang = msg.get("lang", "ar")
-                if not text: continue
+                file_url = msg.get("file_url")
+                file_type = msg.get("file_type")
+                
+                if not text and not file_url: continue
 
-                # الحصول على جهات الاتصال الأخرى في هذه المحادثة
                 connections = chat_manager.chats.get(chat_id, {}).get("connections", {})
                 other_contacts = [c for c in connections.keys() if c != my_contact]
                 
-                # حفظ الرسالة الأصلية
-                entry = {"from": my_contact, "text": text, "from_lang": from_lang, "time": time.time(), "translations": {}}
-                
-                # الترجمة لكل مشارك آخر حسب لغته
+                translations = {}
                 for other_contact in other_contacts:
-                    other_lang = user_manager.users.get(other_contact, {}).get("lang", "ar")
-                    translated_text = await translate_text(text, from_lang, other_lang)
-                    entry["translations"][other_lang] = translated_text
+                    other_user = await user_manager.get_user(other_contact)
+                    other_lang = other_user["lang"] if other_user else "ar"
+                    translated_text = await translate_text(text, from_lang, other_lang) if text else ""
+                    translations[other_lang] = translated_text
                     
-                    # إرسال الرسالة المترجمة للطرف الآخر
                     target_ws = connections.get(other_contact)
                     if target_ws:
                         try:
@@ -307,19 +500,24 @@ async def ws_endpoint(websocket: WebSocket, chat_id: str):
                                 "original": text,
                                 "translated": translated_text,
                                 "target_lang": other_lang,
-                                "time": entry["time"]
+                                "file_url": file_url,
+                                "file_type": file_type,
+                                "time": time.time()
                             })
                         except Exception:
                             pass
 
-                # حفظ في السجل
-                await chat_manager.add_history(chat_id, entry)
+                # حفظ الرسالة في قاعدة البيانات
+                await chat_manager.save_message(chat_id, my_contact, text, from_lang, translations, file_url, file_type)
                 
-                # تأكيد المرسل
-                await websocket.send_json({"type": "message_sent", "time": entry["time"]})
+                await websocket.send_json({"type": "message_sent", "time": time.time()})
 
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
         if joined and my_contact:
             await chat_manager.remove_connection(chat_id, my_contact)
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
