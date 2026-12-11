@@ -198,8 +198,14 @@ body.video-maximized #floatingMicBtn { display: flex; }
 .user-b { background: linear-gradient(135deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9)); margin-left: auto; border-bottom-left-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
 .bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: default; backdrop-filter: blur(5px); }
 .lang-tag { display: inline-block; font-size: 10px; padding: 2px 6px; background: rgba(255,255,255,0.15); border-radius: 6px; margin-right: 6px; opacity: 0.8; font-weight: bold; }
-#clearBtn { position: absolute; bottom: 2px; left: 10px; width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
-#clearBtn svg { fill: #2d3748; width: 16px; height: 16px; }
+
+#clearBtn {
+  position: absolute; bottom: 2px; left: 10px; width: 32px; height: 32px;
+  border-radius: 50%; background: rgba(239, 68, 68, 0.3); border: 1px solid #ef4444;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
+#clearBtn svg { fill: #ffffff; width: 16px; height: 16px; }
 
 #imagePreviewContainer { display: none; position: absolute; bottom: 60px; right: 10px; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); border-radius: 12px; padding: 5px; align-items: center; gap: 8px; z-index: 1000; box-shadow: var(--glass-shadow); }
 #imagePreview { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; }
@@ -217,8 +223,17 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #toggleCamBtn.off { background: #ef4444; }
 #sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
 #sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
-#stopAudioBtn { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; background: #f6ad55; border: 2px solid #dd6b20; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 10; outline: none; }
-#stopAudioBtn svg { fill: #2d3748; width: 14px; height: 14px; }
+
+#stopAudioBtn {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(239, 68, 68, 0.35); border: 1px solid #ef4444;
+  cursor: pointer; display: none; align-items: center; justify-content: center;
+  z-index: 10; outline: none;
+}
+#stopAudioBtn.visible { display: flex; }
+#stopAudioBtn svg { fill: #ffffff; width: 13px; height: 13px; }
+
 #status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
 
 .extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
@@ -517,7 +532,7 @@ $('btnLogout').addEventListener('click', logoutUser);
 
 let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
-let isTranslatorMode = false;
+let isTranslatorMode = true;
 let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
 let ws = null, wsReconnectTimer = null, pingInterval = null, myName = 'User', myLang = 'ar', currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
 let pc = null, localStream = null;
@@ -526,7 +541,6 @@ let iceCandidatesQueue = [];
 let isCameraOn = true;
 let isWebRtcMicOn = true;
 
-// Face-to-Face variables
 let localRecorder = null;
 let localStreamMic = null;
 let localChunks = [];
@@ -534,7 +548,6 @@ let localStartTime = 0;
 let currentSpeaker = null;
 let isLocalProcessing = false;
 
-// Remote variables
 let isManualTranslating = false;
 let audioRecorder = null;
 let translationStartTime = 0;
@@ -548,6 +561,11 @@ function showAppUI() {
     const el = document.getElementById(id);
     if (el) el.style.display = (id === 'inputRow' || id === 'chatContainer' || id === 'topHeader' || id === 'extraControls' || id === 'avatar-wrap') ? 'flex' : 'block';
   });
+}
+
+function setStopBtnVisible(show) {
+  if (!stopAudioBtn) return;
+  stopAudioBtn.classList.toggle('visible', !!show);
 }
 
 const UI_TEXT = {
@@ -594,12 +612,10 @@ function setTranslatorMode(isOn) {
       if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
       isWebRtcMicOn = false;
-      setStatus('Translator Mode: Press Mic to talk');
     } else {
       if (isManualTranslating) stopManualTranslation();
       if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true);
       isWebRtcMicOn = true;
-      setStatus('Phone Mode: Mic is live');
     }
   }
   resetStatus();
@@ -840,17 +856,20 @@ async function toggleLocalMic(speaker) {
 
     localRecorder.onstop = async () => {
       clearInterval(rmsInterval);
-      localStreamMic.getTracks().forEach(t => t.stop());
+      if (localStreamMic) { localStreamMic.getTracks().forEach(t => t.stop()); localStreamMic = null; }
       try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
 
       const durationMs = Date.now() - localStartTime;
 
-      if (durationMs < 800 || rmsMax < 0.005) {
-        isLocalProcessing = false; unlockMics();
-        if (durationMs >= 800) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
+      if (durationMs < 700 || rmsMax < 0.004) {
+        isLocalProcessing = false;
+        setStopBtnVisible(false);
+        unlockMics();
+        if (durationMs >= 700) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
         return;
       }
 
+      isLocalProcessing = true;
       const blob = new Blob(localChunks, { type: localRecorder.mimeType });
       setStatus('⏳ جاري استخراج النص والترجمة...');
 
@@ -861,31 +880,37 @@ async function toggleLocalMic(speaker) {
       formData.append('duration_ms', String(durationMs));
 
       try {
-        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            addMsg(`You: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
-            if (isTranslatorMode) {
-              if (data.translated) {
-                addMsg(`↳ ${data.translated}`, 'bot', targetLang);
-                speak(data.translated, targetLang);
-              }
+        const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, REQUEST_TIMEOUT_MS);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+
+        if (data.original && data.original.trim().length > 1) {
+          addMsg(`You: ${data.original.trim()}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
+          if (isTranslatorMode) {
+            if (data.translated && data.translated.trim()) {
+              addMsg(`↳ ${data.translated.trim()}`, 'bot', targetLang);
+              speak(data.translated.trim(), targetLang);
             } else {
-              ask(data.original, lang, targetLang, speaker);
+              await ask(data.original.trim(), lang, targetLang, speaker);
             }
           } else {
-            addMsg(`⚠️ لم يتم التعرف على كلام.`, 'bot');
+            await ask(data.original.trim(), lang, targetLang, speaker);
           }
+        } else {
+          addMsg('⚠️ لم يتم التعرف على كلام.', 'bot');
         }
-      } catch(e) { console.warn('Audio upload failed', e); }
-
-      isLocalProcessing = false;
-      unlockMics();
+      } catch(e) {
+        addMsg('⚠️ تعذر إتمام الترجمة الصوتية: ' + (e.message || e), 'bot');
+      } finally {
+        isLocalProcessing = false;
+        setStopBtnVisible(false);
+        unlockMics();
+      }
     };
 
     localRecorder.start();
     localStartTime = Date.now();
+    setStopBtnVisible(true);
     btn.classList.add('recording');
     micA.disabled = speaker !== 'A';
     micB.disabled = speaker !== 'B';
@@ -893,6 +918,7 @@ async function toggleLocalMic(speaker) {
   } catch (e) {
     addMsg("⚠️ تعذر الوصول للمايك.", "bot");
     isLocalProcessing = false;
+    setStopBtnVisible(false);
     unlockMics();
   }
 }
@@ -989,6 +1015,7 @@ async function startManualTranslation() {
 
     translationStartTime = Date.now();
     isManualTranslating = true;
+    setStopBtnVisible(true);
     updateTranslatorUI();
     setStatus('🎤 Recording... Press mic to stop & translate');
 
@@ -1003,6 +1030,7 @@ async function startManualTranslation() {
 function stopManualTranslation() {
   if (!isManualTranslating) return;
   isManualTranslating = false;
+  setStopBtnVisible(false);
 
   if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
   if (window._rawTrack) { try { window._rawTrack.stop(); } catch(e){} window._rawTrack = null; }
@@ -1020,7 +1048,7 @@ function stopManualTranslation() {
 sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
   if (appMode === 'remote') { if (t) { addMsg(`You: ${t}`, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; } }
-  else { if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; } }
+  else { if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value, attachedImageBase64); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; } }
 });
 inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
@@ -1033,36 +1061,59 @@ function buildSystemPrompt(targetLang, sourceLang) {
 
 async function ask(text, sourceLang, targetLang, speaker) {
   if (isSending) return;
-  setBusy(true); setStatus('Processing...');
-  const messages = [{ role: 'system', content: buildSystemPrompt(targetLang, sourceLang) }];
-
-  let finalText = text || '';
-  if (attachedFileText) finalText += "\n\nFile Content:\n" + attachedFileText;
-
-  let userContent = finalText;
-  if (attachedImageBase64) {
-    userContent = [
-      { type: "text", text: finalText || "Analyze this image." },
-      { type: "image_url", image_url: { url: attachedImageBase64 } }
-    ];
-  }
-
-  messages.push({ role: 'user', content: userContent });
-
+  setBusy(true);
+  setStatus('Processing...');
   try {
-    const res = await fetchWithTimeout(SERVER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, is_vision: attachedImageBase64 != null, is_translation: isTranslatorMode, session_id: SESSION_ID }) }, REQUEST_TIMEOUT_MS);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail);
+    const messages = [{ role: 'system', content: buildSystemPrompt(targetLang, sourceLang) }];
+    let finalText = (text || '').trim();
+    if (attachedFileText) finalText += "\n\nFile Content:\n" + attachedFileText;
 
-    let replyText = data.reply.trim();
-    if (isTranslatorMode && replyText === text) {
-       replyText = "⚠️ Translation failed. Please try again.";
+    if (attachedImageBase64) {
+      finalText = (finalText || "ترجم أو صف محتوى هذه الصورة بدقة.") +
+        "\n[ملاحظة: تم إرفاق صورة من المستخدم، أجب بناءً على النص المرفق واللغة المطلوبة.]";
     }
 
+    if (!finalText) {
+      addMsg('⚠️ لا يوجد نص لإرساله.', 'bot');
+      return;
+    }
+
+    messages.push({ role: 'user', content: finalText });
+
+    const res = await fetchWithTimeout(
+      SERVER_URL,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages,
+          is_vision: false,
+          is_translation: isTranslatorMode,
+          session_id: SESSION_ID
+        })
+      },
+      REQUEST_TIMEOUT_MS
+    );
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+
+    let replyText = (data.reply || '').trim();
+    if (!replyText) throw new Error('رد فارغ من الخادم');
+
     addMsg(replyText, isTranslatorMode ? (speaker === 'A' ? 'user-b' : 'user-a') : 'user-b', targetLang || 'AUTO');
-    resetStatus(); speak(replyText, targetLang || langA.value);
-    attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none';
-  } catch (e) { addMsg('Error: ' + e.message, 'bot'); } finally { setBusy(false); }
+    resetStatus();
+    speak(replyText, targetLang || langA.value);
+
+    attachedImageBase64 = null;
+    attachedFileText = null;
+    imagePreviewContainer.style.display = 'none';
+  } catch (e) {
+    addMsg('Error: ' + (e.message || e), 'bot');
+    setStatus('خطأ في الاتصال');
+  } finally {
+    setBusy(false);
+  }
 }
 
 // ==========================================
@@ -1173,7 +1224,7 @@ async function speak(text, lang) {
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
   const myId = ++currentSpeechId;
-  isBotTalking = true; setAvatarState(true);
+  isBotTalking = true; setAvatarState(true); setStopBtnVisible(true);
   try {
     const voice = voiceSelect ? voiceSelect.value : 'woman';
     const res = await fetch(TTS_URL, {
@@ -1184,8 +1235,8 @@ async function speak(text, lang) {
     if (myId !== currentSpeechId) return;
     const blob = await res.blob(); const url = URL.createObjectURL(blob);
     currentAudio = new Audio(url);
-    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
-    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
+    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
+    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
     await currentAudio.play().catch(() => {});
     return;
   } catch (e) {}
@@ -1194,17 +1245,17 @@ async function speak(text, lang) {
     try {
       const utt = new SpeechSynthesisUtterance(cleaned);
       utt.lang = localeFor(lang || 'ar');
-      utt.onend = () => { isBotTalking = false; setAvatarState(false); };
-      utt.onerror = () => { isBotTalking = false; setAvatarState(false); };
+      utt.onend = () => { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
+      utt.onerror = () => { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
       speechSynthesis.speak(utt);
-    } catch (e) { isBotTalking = false; setAvatarState(false); }
-  } else { isBotTalking = false; setAvatarState(false); }
+    } catch (e) { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); }
+  } else { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); }
 }
 function stopAudio() {
   currentSpeechId++;
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
-  isBotTalking = false; setAvatarState(false);
+  isBotTalking = false; setAvatarState(false); setStopBtnVisible(false);
 }
 function setAvatarState(talking) {
   try {
