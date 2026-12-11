@@ -1,1888 +1,745 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" id="htmlRoot">
+<html lang="ar" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Chat-Core - Messenger & Translator</title>
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
-<style>
-:root {
-  --glass-bg: rgba(255, 255, 255, 0.05);
-  --glass-border: rgba(255, 255, 255, 0.15);
-  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
-  --glass-blur: blur(12px);
-  --text-main: #ffffff;
-}
-
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; overflow: hidden; }
-
-body {
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 50%, #050312 100%);
-  color: var(--text-main);
-  display: flex; flex-direction: column; padding: 10px;
-  padding-bottom: calc(10px + env(safe-area-inset-bottom));
-  height: 100dvh; transition: opacity 0.3s;
-}
-
-.glass-panel {
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow), inset 0 0 20px rgba(255,255,255,0.05);
-  border-radius: 20px;
-}
-
-/* ============ AUTH OVERLAY ============ */
-#authOverlay {
-  position: fixed; inset: 0; background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 60%, #050312 100%);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  z-index: 9999999; padding: 20px; overflow-y: auto;
-}
-.auth-lang-switch {
-  position: absolute; top: 20px; right: 20px; display: flex; gap: 8px;
-  background: var(--glass-bg); padding: 5px; border-radius: 12px;
-  backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border);
-}
-.lang-btn {
-  background: transparent; border: none; color: rgba(255,255,255,0.6);
-  padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold;
-  transition: 0.3s;
-}
-.lang-btn.active {
-  background: rgba(0, 240, 255, 0.2); color: #00f0ff;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
-}
-.auth-box {
-  background: var(--glass-bg); backdrop-filter: var(--glass-blur);
-  padding: 30px 20px; border-radius: 24px; width: 100%; max-width: 350px;
-  box-shadow: var(--glass-shadow); border: 1px solid var(--glass-border);
-  text-align: center; margin: auto;
-}
-.auth-box h1 { color: #00f0ff; margin-bottom: 5px; font-size: 26px; text-shadow: 0 0 10px rgba(0,240,255,0.5); }
-.auth-box h2 { color: #fff; margin-bottom: 20px; font-size: 18px; font-weight: normal; }
-.auth-input {
-  width: 100%; padding: 14px; margin-bottom: 15px; border-radius: 12px;
-  border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.3);
-  color: #fff; outline: none; font-size: 14px; transition: 0.3s;
-}
-.auth-input:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.2); }
-.auth-btn {
-  width: 100%; padding: 14px; border-radius: 12px; border: none;
-  background: linear-gradient(135deg, #00b09b, #96c93d); color: #fff;
-  font-weight: bold; cursor: pointer; margin-bottom: 10px;
-  transition: 0.3s; font-size: 15px; box-shadow: 0 4px 15px rgba(0,176,155,0.4);
-}
-.auth-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,176,155,0.6); }
-.auth-btn.outline {
-  background: transparent; border: 1px solid rgba(255,255,255,0.3); color: #fff;
-  box-shadow: none;
-}
-.auth-btn.outline:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
-.social-btn {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  width: 100%; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.15);
-  background: rgba(255,255,255,0.05); color: #fff; font-weight: bold;
-  cursor: pointer; margin-bottom: 10px; transition: 0.3s; font-size: 14px;
-}
-.social-btn:hover { background: rgba(255,255,255,0.15); transform: translateY(-2px); }
-#authError { color: #ff6b6b; font-size: 13px; margin-bottom: 10px; min-height: 18px; word-wrap: break-word; }
-.divider { display: flex; align-items: center; margin: 20px 0; color: rgba(255,255,255,0.5); font-size: 12px; }
-.divider::before, .divider::after { content: ""; flex: 1; border-bottom: 1px solid rgba(255,255,255,0.1); margin: 0 10px; }
-
-/* ============ LANDING & MODE OVERLAYS ============ */
-.overlay {
-  position: fixed; inset: 0; background: radial-gradient(circle at 50% 0%, #2a1b54 0%, #0d082b 60%, #050312 100%);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 15px; color: #fff; padding: 20px; z-index: 99999; overflow-y: auto;
-}
-.overlay h1 { font-size: 32px; color: #00f0ff; margin-bottom: 5px; text-shadow: 0 0 15px rgba(0,240,255,0.4); }
-.overlay h2 { font-size: 20px; color: #fff; margin-bottom: 12px; font-weight: normal; }
-.mode-btn {
-  padding: 16px 20px; font-size: 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1);
-  color: #fff; cursor: pointer; width: 100%; max-width: 290px; font-weight: bold;
-  display: flex; align-items: center; justify-content: space-between;
-  backdrop-filter: blur(10px); transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-  box-shadow: inset 0 0 10px rgba(255,255,255,0.05), 0 4px 15px rgba(0,0,0,0.2);
-  background: rgba(255,255,255,0.03);
-}
-.mode-btn:active { transform: scale(0.96); }
-#btnLocal { border-color: rgba(138, 43, 226, 0.45); background: linear-gradient(90deg, rgba(138,43,226,0.14), rgba(0,0,0,0)); }
-#btnRemote { border-color: rgba(16, 185, 129, 0.45); background: linear-gradient(90deg, rgba(16,185,129,0.14), rgba(0,0,0,0)); }
-#btnLogout { border-color: rgba(255, 69, 0, 0.45); background: linear-gradient(90deg, rgba(255,69,0,0.14), rgba(0,0,0,0)); margin-top: 16px; }
-
-.join-form {
-  display: flex; flex-direction: column; gap: 11px; width: 100%; max-width: 340px;
-  background: var(--glass-bg); padding: 22px 18px; border-radius: 24px;
-  backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow); align-items: stretch;
-}
-.join-form input[type="text"], .join-form select {
-  padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
-  background: rgba(0,0,0,0.35); color: #fff; font-size: 14px; outline: none; transition: 0.3s;
-}
-.join-form input:focus, .join-form select:focus { border-color: #00f0ff; }
-.join-form button {
-  padding: 13px; border-radius: 12px; border: none; color: #fff;
-  cursor: pointer; font-weight: bold; font-size: 14px; transition: 0.3s;
-}
-#createRoomBtn { background: linear-gradient(135deg, #11998e, #38ef7d); box-shadow: 0 4px 15px rgba(56,239,125,0.3); }
-#joinRoomBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); box-shadow: 0 4px 15px rgba(69,104,220,0.3); }
-#backToLandingBtn { background: transparent; color: rgba(255,255,255,0.7); border: 1px solid rgba(255,255,255,0.15); margin-top: 4px; }
-#backToLandingBtn:hover { background: rgba(255,255,255,0.1); color: #fff; }
-#joinRow { display: flex; gap: 8px; }
-#joinRow input { flex: 1; text-transform: uppercase; text-align: center; letter-spacing: 2px; }
-
-/* ============ APP UI ELEMENTS ============ */
-.top-header { display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 10px; flex-shrink: 0; position: relative; z-index: 10001; }
-.top-bar {
-  display: flex; justify-content: space-between; align-items: center;
-  background: var(--glass-bg); padding: 8px 14px; border-radius: 16px;
-  width: 96%; max-width: 420px; backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
-}
-.user-section { display: flex; align-items: center; gap: 6px; }
-.lang-select {
-  padding: 0 5px; border-radius: 8px; background: rgba(0,0,0,0.35); color: #fff;
-  border: 1px solid rgba(255,255,255,0.12); font-size: 10px; outline: none;
-  width: 92px !important; height: 28px; text-align: center;
-}
-.mic-btn {
-  width: 32px; height: 32px; border-radius: 50%; border: none; color: #fff;
-  font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-}
-.mic-btn.blue { background: #6366f1; } .mic-btn.green { background: #10b981; }
-.mic-btn.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
-.mic-btn:disabled { background: #475569 !important; opacity: 0.5; }
-@keyframes pulse { 50% { transform: scale(1.1); } }
-
-#avatar-wrap { width: 100px; height: 100px; margin: 0 auto 10px; position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer; transition: all 0.3s; }
-#avatar-container { width: 90px; height: 90px; border-radius: 50%; overflow: hidden; background: #1e293b; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 20px rgba(0,240,255,0.2); z-index: 1; transition: all 0.3s; border: 2px solid rgba(255,255,255,0.2); }
-#avatar-logo, #avatar-video { width: 100%; height: 100%; object-fit: cover; display: block; }
-#avatar-video { display: none; }
-#avatar-wrap.fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; background: #000; }
-#avatar-wrap.fullscreen #avatar-container { width: 100vw; height: 100vh; border-radius: 0 !important; background: transparent; box-shadow: none; border: none; }
-#avatar-wrap.fullscreen #avatar-logo, #avatar-wrap.fullscreen #avatar-video { object-fit: contain; width: 100vw; height: 100vh; }
-#avatar-wrap.fullscreen #closeFullscreen { display: flex; }
-#removeAvatarBtn { display: none; position: absolute; top: 50%; right: -15px; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 50%; background: #000; border: 2px solid #fff; cursor: pointer; z-index: 999; color: white; font-weight: bold; font-size: 14px; align-items: center; justify-content: center; }
-body.remote-mode #avatar-wrap { display: none !important; }
-
-#closeFullscreen, #closeVideoFullscreen { display: none; position: fixed; background: #e57373; border: none; width: 50px; height: 50px; border-radius: 50%; cursor: pointer; z-index: 10000; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
-.inner-white-dot { width: 14px; height: 14px; background: #fff; border-radius: 50%; }
-#closeFullscreen { top: 80px; right: 20px; } #closeVideoFullscreen { top: 20px; right: 20px; }
-
-#videoContainer { display: none; position: relative; width: 100%; max-width: 420px; height: 185px; margin: 0 auto 10px; background: #000; border-radius: 16px; overflow: hidden; box-shadow: 0 8px 25px rgba(0,0,0,0.5); cursor: pointer; transition: all 0.3s; z-index: 500; border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
-#remoteVideo { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-#localVideo { position: absolute; bottom: 10px; right: 10px; width: 76px; height: 96px; object-fit: cover; border-radius: 12px; border: 2px solid rgba(255,255,255,0.5); background: #1e293b; z-index: 2; pointer-events: auto; }
-#videoStatus { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.6); padding: 4px 8px; border-radius: 6px; font-size: 10px; color: #10b981; z-index: 2; pointer-events: none; }
-#tapToPlayOverlay { display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.7); color: #fff; z-index: 10; align-items: center; justify-content: center; flex-direction: column; font-weight: bold; font-size: 16px; cursor: pointer; }
-body.video-maximized #videoContainer { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; max-width: 100vw; z-index: 99999; margin: 0; border-radius: 0; }
-body.video-maximized #remoteVideo { object-fit: cover; }
-body.video-maximized #localVideo { width: 90px; height: 130px; bottom: 20px; right: 20px; border-radius: 12px; }
-body.video-maximized #closeVideoFullscreen { display: flex; }
-body.video-maximized #topHeader, body.video-maximized #extraControls, body.video-maximized #chatContainer, body.video-maximized #inputRow, body.video-maximized #status, body.video-maximized #remoteBar, body.video-maximized #messengerPanel { display: none !important; }
-
-#floatingMicBtn { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); width: 60px; height: 60px; border-radius: 50%; background: linear-gradient(135deg, #11998e, #38ef7d); color: white; display: none; align-items: center; justify-content: center; box-shadow: 0 8px 25px rgba(56,239,125,0.4); z-index: 100000; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s; }
-#floatingMicBtn.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 20px rgba(239,68,68,0.8); }
-body.video-maximized #floatingMicBtn { display: flex; }
-
-/* ============ MESSENGER FRIENDS & REQUESTS BAR ============ */
-#messengerPanel {
-  display: none; flex-direction: column; gap: 8px;
-  background: var(--glass-bg); backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border); border-radius: 16px;
-  padding: 10px; margin-bottom: 10px; flex-shrink: 0;
-}
-.messenger-top-row {
-  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: space-between;
-}
-.messenger-top-row input {
-  flex: 1; min-width: 140px; padding: 8px 10px; border-radius: 10px;
-  border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.35);
-  color: #fff; font-size: 12px; outline: none;
-}
-.mini-btn {
-  padding: 7px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16);
-  background: rgba(16, 185, 129, 0.25); color: #fff; font-size: 11px;
-  font-weight: bold; cursor: pointer; white-space: nowrap;
-}
-.mini-btn.secondary { background: rgba(255,255,255,0.08); }
-.mini-btn.danger { background: rgba(239, 68, 68, 0.3); border-color: #ef4444; }
-.friends-strip {
-  display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; align-items: center;
-}
-.friend-chip {
-  padding: 6px 11px; border-radius: 14px; font-size: 12px; cursor: pointer;
-  background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14);
-  color: #fff; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
-}
-.friend-chip.active {
-  background: rgba(16, 185, 129, 0.32); border-color: #10b981; color: #a7f3d0; font-weight: bold;
-}
-#friendRequestsBox {
-  display: none; flex-direction: column; gap: 6px;
-  background: rgba(0,0,0,0.28); border-radius: 12px; padding: 8px;
-  border: 1px solid rgba(0,240,255,0.25);
-}
-.req-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  font-size: 12px;
-}
-.req-actions { display: flex; gap: 5px; }
-
-.chat-container { position: relative; flex: 1; display: flex; flex-direction: column; margin-bottom: 10px; min-height: 100px; }
-#chat { flex: 1; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); border-radius: 20px; padding: 15px; overflow-y: auto; }
-.msg { padding: 12px 16px; border-radius: 16px; margin-bottom: 8px; max-width: 85%; line-height: 1.6; word-wrap: break-word; font-size: 15px; transition: opacity 0.2s; cursor: pointer; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
-.msg:active { opacity: 0.7; }
-.user-a { background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(79, 70, 229, 0.9)); margin-right: auto; border-bottom-right-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
-.user-b { background: linear-gradient(135deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9)); margin-left: auto; border-bottom-left-radius: 4px; color: #fff; border: 1px solid rgba(255,255,255,0.1); }
-.bot { background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); margin: 0 auto 8px auto; text-align: center; font-style: italic; font-size: 13px; cursor: default; backdrop-filter: blur(5px); }
-.lang-tag { display: inline-block; font-size: 10px; padding: 2px 6px; background: rgba(255,255,255,0.15); border-radius: 6px; margin-right: 6px; opacity: 0.8; font-weight: bold; }
-
-#clearBtn {
-  position: absolute; bottom: 8px; left: 10px; width: 32px; height: 32px;
-  border-radius: 50%; background: rgba(239, 68, 68, 0.3); border: 1px solid #ef4444;
-  cursor: pointer; display: flex; align-items: center; justify-content: center;
-  z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-}
-#clearBtn svg { fill: #ffffff; width: 16px; height: 16px; }
-
-#imagePreviewContainer { display: none; position: absolute; bottom: 60px; right: 10px; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); border-radius: 12px; padding: 5px; align-items: center; gap: 8px; z-index: 1000; box-shadow: var(--glass-shadow); }
-#imagePreview { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; }
-#cancelImageBtn { background: #dc2626; color: #fff; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
-
-.row { display: flex; gap: 8px; align-items: center; flex-shrink: 0; position: relative; }
-input[type=text] { flex: 1; padding: 12px 15px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.3); color: #fff; font-size: 14px; order: 3; outline: none; backdrop-filter: blur(5px); }
-input[type=text]:focus { border-color: #00f0ff; box-shadow: 0 0 10px rgba(0,240,255,0.1); }
-button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; width: 42px; height: 42px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
-#musicBtn { background: rgba(255,255,255,0.1); color: #fff; order: 1; font-size: 18px; border: 1px solid rgba(255,255,255,0.2); }
-#mediaBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); color: #ffffff; order: 2; font-size: 24px; width: 38px; height: 38px; padding-bottom: 2px; font-weight: normal; }
-#remoteMicBtn { background: linear-gradient(135deg, #11998e, #38ef7d); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; box-shadow: 0 4px 15px rgba(56,239,125,0.4); display: none; transition: all 0.3s ease; border: 1px solid rgba(255,255,255,0.2); }
-#remoteMicBtn.recording { background: #ef4444 !important; box-shadow: 0 0 20px rgba(239,68,68,0.8); animation: pulse 1s infinite; }
-#toggleCamBtn { background: rgba(255,255,255,0.1); color: #fff; order: 2; width: 46px; height: 46px; border-radius: 50%; display: none; border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s ease; }
-#toggleCamBtn.off { background: #ef4444; }
-#sendBtn { background: linear-gradient(135deg, #4568dc, #b06ab3); order: 4; color: #fff; }
-#sendBtn svg { width: 20px; height: 20px; fill: white; transform: translateX(-2px) translateY(2px); }
-
-#stopAudioBtn {
-  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
-  width: 30px; height: 30px; border-radius: 50%;
-  background: rgba(239, 68, 68, 0.35); border: 1px solid #ef4444;
-  cursor: pointer; display: none; align-items: center; justify-content: center;
-  z-index: 10; outline: none;
-}
-#stopAudioBtn.visible { display: flex; }
-#stopAudioBtn svg { fill: #ffffff; width: 13px; height: 13px; }
-
-#status { text-align: center; font-size: 13px; color: #00f0ff; margin-top: 6px; min-height: 18px; font-weight: bold; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
-
-.extra-controls { display: flex; gap: 8px; margin-bottom: 10px; justify-content: center; flex-wrap: wrap; width: 100%; padding: 0 5px; align-items: center; }
-.extra-controls button, .extra-controls select { padding: 8px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: #fff; font-size: 11px; cursor: pointer; outline: none; white-space: nowrap; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; backdrop-filter: blur(5px); transition: 0.3s; }
-.extra-controls button:active { transform: scale(0.95); }
-.toggle-btn { background: rgba(255,255,255,0.1) !important; color: white !important; transition: 0.3s; border: 1px solid rgba(255,255,255,0.2) !important; }
-.toggle-btn.active { background: rgba(16, 185, 129, 0.3) !important; border-color: #10b981 !important; color: #10b981 !important; box-shadow: 0 0 10px rgba(16,185,129,0.2); }
-.btn-back { background: rgba(239, 68, 68, 0.3) !important; border-color: #ef4444 !important; color: #fff !important; }
-body.remote-mode #extraControls { justify-content: space-between; padding: 0 10px; }
-body.remote-mode #extraControls > * { flex: 1 1 30%; }
-
-#actionMenu { display: none; position: fixed; background: rgba(30, 41, 59, 0.9); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 12px; z-index: 2000; flex-direction: column; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-.action-btn { padding: 10px 15px; border-radius: 10px; border: none; background: rgba(255,255,255,0.05); color: #fff; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: 0.2s; }
-.action-btn:hover { background: rgba(255,255,255,0.15); }
-
-#musicMenu { display: none; position: fixed; background: rgba(30, 41, 59, 0.9); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 12px; z-index: 2000; width: 220px; max-height: 300px; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-#musicMenu h4 { font-size: 13px; margin-bottom: 10px; text-align: center; color: #00f0ff; }
-.music-item { padding: 8px; border-radius: 8px; cursor: pointer; font-size: 13px; margin-bottom: 5px; background: rgba(255,255,255,0.05); display: flex; justify-content: space-between; align-items: center; transition: 0.2s; }
-.music-item:hover { background: rgba(255,255,255,0.15); } .music-item.active { background: rgba(0, 240, 255, 0.2); color: #00f0ff; font-weight: bold; border: 1px solid rgba(0,240,255,0.3); }
-.music-item.add-more, .music-item.stop-btn, .music-item.pause-btn { text-align: center; font-weight: bold; justify-content: center; }
-.music-item.add-more { background: rgba(34, 197, 94, 0.2); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
-.music-item.stop-btn { background: rgba(153, 27, 27, 0.3); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); margin-bottom: 8px; }
-.music-item.pause-btn { background: rgba(71, 85, 105, 0.5); margin-bottom: 8px; }
-.song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; direction: ltr; }
-.delete-song { color: #ef4444; font-weight: bold; padding: 0 6px; font-size: 15px; }
-
-#remoteBar { display: none; background: var(--glass-bg); backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border); padding: 10px 14px; border-radius: 16px; margin-bottom: 10px; justify-content: space-between; align-items: center; color: #fff; font-size: 12px; box-shadow: var(--glass-shadow); flex-shrink: 0; }
-#remoteBar .room-info { display: flex; align-items: center; gap: 8px; justify-content: center; flex: 1; }
-#remoteBar strong { color: #00f0ff; letter-spacing: 2px; font-size: 14px; text-shadow: 0 0 5px rgba(0,240,255,0.3); }
-#copyRoomBtn { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: bold; transition: 0.3s; }
-#copyRoomBtn:hover { background: rgba(255,255,255,0.2); }
-
-.checkbox-row { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: 13px; color: rgba(255,255,255,0.75); cursor: pointer; }
-.checkbox-row input { width: 18px; height: 18px; cursor: pointer; accent-color: #00f0ff; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat-Core — Messenger & Translator</title>
+  <style>
+    * { box-sizing: border-box; font-family: Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; min-height: 100vh; }
+    .app { max-width: 1100px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, button {
+      border-radius: 8px; border: 1px solid #475569; padding: 8px 12px; font-size: 14px;
+    }
+    input, select { background: #0f172a; color: #f8fafc; }
+    button { background: #2563eb; color: #fff; cursor: pointer; font-weight: bold; border: none; }
+    button:hover { background: #1d4ed8; }
+    button.green { background: #16a34a; }
+    button.green:hover { background: #15803d; }
+    button.red { background: #dc2626; }
+    button.red:hover { background: #b91c1c; }
+    button.gray { background: #475569; }
+    button.gray:hover { background: #334155; }
+    .badge { padding: 4px 10px; border-radius: 999px; background: #0f172a; border: 1px solid #334155; font-size: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 320px 1fr; gap: 12px; }
+    @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+    .friend-item { padding: 8px; border-radius: 8px; background: #0f172a; border: 1px solid #334155; margin-bottom: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+    .friend-item.active { border-color: #38bdf8; background: #172554; }
+    .messages { height: 280px; overflow-y: auto; background: #0f172a; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .msg { padding: 8px 10px; border-radius: 10px; max-width: 85%; font-size: 14px; line-height: 1.5; }
+    .msg.me { background: #1d4ed8; align-self: flex-start; }
+    .msg.them { background: #334155; align-self: flex-end; }
+    .status-box { font-size: 13px; color: #93c5fd; margin-top: 6px; min-height: 20px; }
+    .hidden { display: none !important; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72);
+      display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 16px;
+    }
+    .modal-card {
+      background: #1e293b; border: 2px solid #38bdf8; border-radius: 14px;
+      padding: 20px; max-width: 420px; width: 100%; text-align: center;
+    }
+    video { width: 220px; height: 150px; background: #000; border-radius: 10px; object-fit: cover; }
+  </style>
 </head>
 <body>
+  <div class="app">
+    <!-- شريط إعداد السيرفر واللغة والوضع -->
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <div class="row">
+          <strong>Chat-Core</strong>
+          <button id="modeFaceBtn" class="green">Face-to-Face</button>
+          <button id="modeRemoteBtn" class="gray">Messenger / Remote</button>
+        </div>
+        <div class="row">
+          <span class="badge" id="wsStatus">غير متصل</span>
+          <span class="badge" id="roomCountBadge">المتصلون: 0</span>
+        </div>
+      </div>
 
-<div id="authOverlay">
-  <div class="auth-lang-switch">
-    <button class="lang-btn active" onclick="changeAuthLang('ar')">AR</button>
-    <button class="lang-btn" onclick="changeAuthLang('fr')">FR</button>
-    <button class="lang-btn" onclick="changeAuthLang('en')">EN</button>
-  </div>
-  <div class="auth-box">
-    <h1>🌐 Chat-Core</h1>
-    <h2 id="authTitle">تسجيل الدخول</h2>
-    <div id="authError"></div>
-    <input type="email" id="authEmail" class="auth-input" placeholder="البريد الإلكتروني">
-    <input type="password" id="authPassword" class="auth-input" placeholder="كلمة المرور">
-    <button id="authSubmitBtn" class="auth-btn" onclick="handleEmailAuth()">دخول</button>
-    <button id="authToggleBtn" class="auth-btn outline" onclick="toggleAuthMode()">إنشاء حساب جديد</button>
-    <div class="divider" id="authDivider">أو</div>
-    <button class="social-btn" onclick="loginWithGoogle()" id="btnAuthGoogle">🌐 Google</button>
-    <button class="social-btn" onclick="loginWithGithub()" id="btnAuthGithub">🐙 GitHub</button>
-    <button class="social-btn" onclick="loginWithTwitter()" id="btnAuthTwitter">🐦 X</button>
-  </div>
-</div>
-
-<button id="floatingMicBtn" title="Talk"><svg viewBox="0 0 24 24" width="30" height="30" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
-
-<div class="overlay" id="landingOverlay" style="display:none;">
-  <h1>🌐 Chat-Core</h1>
-  <p style="color:rgba(255,255,255,0.65); font-size:14px; margin-bottom:14px;">اختر وضع التشغيل</p>
-  <button class="mode-btn" id="btnLocal"><span>🌐 Face-to-Face</span></button>
-  <button class="mode-btn" id="btnRemote"><span>💬 Remote / Messenger</span></button>
-  <button class="mode-btn" id="btnLogout"><span>🚪 تسجيل الخروج</span></button>
-</div>
-
-<div class="overlay" id="remoteJoinOverlay" style="display:none;">
-  <h2>💬 Remote / Messenger</h2>
-  <div class="join-form">
-    <input type="text" id="playerName" placeholder="Your Name" maxlength="30">
-    <input type="text" id="playerContact" placeholder="Email or Phone (لإضافة الأصدقاء)" maxlength="80">
-    <select id="playerLang">
-      <option value="ar">🇹🇳 العربية (AR)</option>
-      <option value="fr">🇫🇷 Français (FR)</option>
-      <option value="en">🇬🇧 English (EN)</option>
-      <option value="de">🇩🇪 Deutsch (DE)</option>
-      <option value="tr">🇹🇷 Türkçe (TR)</option>
-      <option value="it">🇮🇹 Italiano (IT)</option>
-      <option value="zh">🇨🇳 中文 (ZH)</option>
-      <option value="ru">🇷🇺 Русский (RU)</option>
-      <option value="es">🇪🇸 Español (ES)</option>
-      <option value="pt">🇵🇹 Português (PT)</option>
-      <option value="nl">🇳🇱 Nederlands (NL)</option>
-      <option value="no">🇳🇴 Norsk (NO)</option>
-    </select>
-    <select id="ringtoneSelect">
-      <option value="classic">🔔 رنة كلاسيكية</option>
-      <option value="chime">🎶 نغمة ناعمة (Chime)</option>
-      <option value="pulse">⚡ نبض سريع (Pulse)</option>
-      <option value="bell">🛎️ جرس مزدوج (Bell)</option>
-    </select>
-    <label class="checkbox-row"><input type="checkbox" id="remoteTransCheck" checked> 🌐 تفعيل الترجمة الحوارية</label>
-    <button id="createRoomBtn">➕ Create Room</button>
-    <div id="orText" style="text-align:center; color:rgba(255,255,255,0.5); font-size:13px; margin:4px 0;">أو</div>
-    <div id="joinRow">
-      <input type="text" id="joinCodeInput" placeholder="Room Code" maxlength="6">
-      <button id="joinRoomBtn">Join</button>
+      <div class="row" style="margin-top: 10px;">
+        <label>رابط السيرفر:</label>
+        <input id="backendUrl" style="min-width: 250px;" value="https://chat-core-tts.onrender.com" />
+        <label>لغتي:</label>
+        <select id="myLang"></select>
+        <label>لغة الطرف الآخر:</label>
+        <select id="peerLang"></select>
+        <label>رنة التنبيه:</label>
+        <select id="ringtoneSelect">
+          <option value="classic">كلاسيكية</option>
+          <option value="pulse">نبض سريع</option>
+          <option value="chime">نغمة ناعمة</option>
+        </select>
+        <button id="testRingBtn" class="gray">🔔 تجربة الرنة</button>
+      </div>
+      <div class="status-box" id="statusBar">جاهز. اضغط على الميكروفون أو أرسل رسالة أو اطلب اتصالاً.</div>
     </div>
-    <button id="backToLandingBtn">← Back</button>
-  </div>
-</div>
 
-<div id="remoteBar">
-  <button id="transToggleBtnRoom" class="toggle-btn active" style="font-size: 11px; padding: 6px 10px; border-radius:8px;">🌐 ON</button>
-  <div class="room-info">
-    <span>Room: <strong id="roomCodeLabel">------</strong></span>
-    <button id="copyRoomBtn">📋 Copy</button>
-  </div>
-  <span id="onlineCount">1/50</span>
-</div>
-
-<div id="messengerPanel">
-  <div id="friendRequestsBox"></div>
-  <div class="messenger-top-row">
-    <input type="text" id="friendContactInput" placeholder="إيميل أو رقم هاتف الصديق...">
-    <button id="sendFriendReqBtn" class="mini-btn">➕ طلب صداقة</button>
-    <select id="inRoomRingtone" style="padding:6px 8px; border-radius:10px; background:rgba(0,0,0,0.4); color:#fff; border:1px solid rgba(255,255,255,0.16); font-size:11px;">
-      <option value="classic">🔔 رنة 1</option>
-      <option value="chime">🎶 رنة 2</option>
-      <option value="pulse">⚡ رنة 3</option>
-      <option value="bell">🛎️ رنة 4</option>
-    </select>
-    <button id="testRingBtn" class="mini-btn secondary">🔊 تجربة</button>
-  </div>
-  <div class="friends-strip" id="friendsStrip"></div>
-</div>
-
-<div class="top-header" id="topHeader" style="display:none;">
-  <div class="top-bar" id="topBar">
-    <div class="user-section" id="friendSection">
-      <span style="font-size:9px; color:rgba(255,255,255,0.65);">Friend</span>
-      <select id="langB" class="lang-select">
-        <option value="fr">🇫🇷 French</option>
-        <option value="ar">🇹🇳 Arabic</option>
-        <option value="en">🇬🇧 English</option>
-        <option value="de">🇩🇪 German</option>
-        <option value="tr">🇹🇷 Turkish</option>
-        <option value="it">🇮🇹 Italian</option>
-        <option value="zh">🇨🇳 Chinese</option>
-        <option value="ru">🇷🇺 Russian</option>
-        <option value="es">🇪🇸 Spanish</option>
-        <option value="pt">🇵🇹 Portuguese</option>
-        <option value="nl">🇳🇱 Dutch</option>
-        <option value="no">🇳🇴 Norwegian</option>
-      </select>
-      <button id="micB" class="mic-btn green" title="Talk">🎤</button>
+    <!-- وضع Face-to-Face -->
+    <div class="card" id="faceSection">
+      <h3>وضع Face-to-Face (ميكروفون + ترجمة فورية + نطق)</h3>
+      <div class="row">
+        <button id="micFaceBtn" class="green">🎤 تحدث الآن</button>
+        <button id="stopFaceMicBtn" class="red hidden">⏹ إيقاف التسجيل</button>
+        <input id="faceTextInput" style="flex: 1; min-width: 200px;" placeholder="أو اكتب نصاً هنا للترجمة والنطق..." />
+        <button id="faceTranslateBtn">🌐 ترجمة ونطق</button>
+      </div>
+      <div style="margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="card">
+          <strong>النص الأصلي:</strong>
+          <div id="faceOriginal" style="margin-top: 6px; min-height: 40px;">—</div>
+        </div>
+        <div class="card">
+          <strong>الترجمة:</strong>
+          <div id="faceTranslated" style="margin-top: 6px; min-height: 40px; color: #86efac;">—</div>
+        </div>
+      </div>
     </div>
-    <div class="user-section" id="youSection">
-      <span style="font-size:9px; color:rgba(255,255,255,0.65);">You</span>
-      <select id="langA" class="lang-select">
-        <option value="ar">🇹🇳 Arabic</option>
-        <option value="fr">🇫🇷 French</option>
-        <option value="en">🇬🇧 English</option>
-        <option value="de">🇩🇪 German</option>
-        <option value="tr">🇹🇷 Turkish</option>
-        <option value="it">🇮🇹 Italian</option>
-        <option value="zh">🇨🇳 Chinese</option>
-        <option value="ru">🇷🇺 Russian</option>
-        <option value="es">🇪🇸 Spanish</option>
-        <option value="pt">🇵🇹 Portuguese</option>
-        <option value="nl">🇳🇱 Dutch</option>
-        <option value="no">🇳🇴 Norwegian</option>
-      </select>
-      <button id="micA" class="mic-btn blue" title="Talk">🎤</button>
+
+    <!-- وضع Messenger / Remote -->
+    <div class="card hidden" id="remoteSection">
+      <div class="row" style="margin-bottom: 10px;">
+        <input id="myName" placeholder="اسمك" value="سراج" />
+        <input id="myContact" placeholder="بريدك أو هاتفك" />
+        <input id="roomCode" placeholder="كود الغرفة" value="ROOM1" style="width: 120px;" />
+        <button id="connectRoomBtn" class="green">دخول الغرفة</button>
+      </div>
+
+      <div class="grid-2">
+        <!-- القائمة الجانبية للأصدقاء وطلبات الصداقة -->
+        <div>
+          <div class="card" style="margin-bottom: 10px;">
+            <strong>إضافة صديق (بريد أو هاتف)</strong>
+            <div class="row" style="margin-top: 8px;">
+              <input id="friendContactInput" placeholder="بريد أو رقم الصديق" style="flex: 1;" />
+              <button id="sendFriendReqBtn">إرسال طلب</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 10px;">
+            <strong>طلبات الصداقة الواردة</strong>
+            <div id="friendRequestsList" style="margin-top: 8px;">لا توجد طلبات حالياً.</div>
+          </div>
+
+          <div class="card">
+            <strong>الأصدقاء</strong>
+            <div id="friendsList" style="margin-top: 8px;">لا يوجد أصدقاء بعد. اضغط على أي مستخدم أو أضف صديقاً.</div>
+          </div>
+        </div>
+
+        <!-- نافذة المحادثة والاتصال -->
+        <div class="card">
+          <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+            <div>
+              <strong id="activeChatTitle">المحادثة العامة للغرفة</strong>
+            </div>
+            <div class="row">
+              <button id="requestCallBtn" class="green">📞 طلب اتصال</button>
+              <button id="hangupCallBtn" class="red hidden">📵 إنهاء المكالمة</button>
+            </div>
+          </div>
+
+          <div class="row hidden" id="videoArea" style="margin-bottom: 8px; background: #0f172a; padding: 8px; border-radius: 10px;">
+            <video id="localVideo" autoplay muted playsinline></video>
+            <video id="remoteVideo" autoplay playsinline></video>
+          </div>
+
+          <div class="messages" id="messagesBox"></div>
+
+          <div class="row" style="margin-top: 8px;">
+            <button id="micRemoteBtn" class="green">🎤 صوت مترجم</button>
+            <input id="chatTextInput" style="flex: 1; min-width: 180px;" placeholder="اكتب رسالتك هنا (تُترجم تلقائياً)..." />
+            <button id="sendChatBtn">إرسال</button>
+            <input type="file" id="mediaFileInput" />
+          </div>
+        </div>
+      </div>
     </div>
   </div>
-</div>
 
-<div class="extra-controls" id="extraControls" style="display:none;">
-  <button id="transToggleBtnLocal" class="toggle-btn active">🌐 Translator ON</button>
-  <select id="voiceSelect">
-    <option value="man">👨 Men</option>
-    <option value="woman">👩 Woman</option>
-    <option value="girl">👧 Girl</option>
-    <option value="child">🧒 Child</option>
-  </select>
-  <button id="uploadBtn">📁 Avatar</button>
-  <button id="backBtn" class="btn-back">Back</button>
-</div>
-
-<div id="videoContainer">
-  <video id="remoteVideo" autoplay playsinline></video>
-  <video id="localVideo" autoplay playsinline muted></video>
-  <div id="videoStatus">📡 متصل بالكاميرا</div>
-  <div id="tapToPlayOverlay">▶️ اضغط لتشغيل الفيديو</div>
-  <button id="closeVideoFullscreen" title="إغلاق"><div class="inner-white-dot"></div></button>
-</div>
-
-<div id="avatar-wrap" style="display:none;">
-  <div id="avatar-container">
-    <img id="avatar-logo" src="https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_718b1365.jpg" alt="Logo" onerror="this.src='https://cdn.jsdelivr.net/gh/bobo333med-alt/vibe-core@main/image_bb189f9b%20%281%29.jpg'">
-    <video id="avatar-video" autoplay loop muted playsinline></video>
+  <!-- نافذة تنبيه طلب الاتصال الوارد (قبول / رفض) -->
+  <div id="incomingCallModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>📞 طلب اتصال وارد</h3>
+      <p id="incomingCallText">صديقك يطلب الاتصال بك الآن...</p>
+      <div class="row" style="justify-content: center; gap: 14px; margin-top: 14px;">
+        <button id="acceptCallBtn" class="green">✅ قبول الاتصال</button>
+        <button id="rejectCallBtn" class="red">❌ رفض الاتصال</button>
+      </div>
+    </div>
   </div>
-  <button id="removeAvatarBtn" title="إغلاق الأفاتار">✕</button>
-  <button id="closeFullscreen" title="Close"><div class="inner-white-dot"></div></button>
-</div>
 
-<div class="chat-container" id="chatContainer" style="display:none;">
-  <div id="chat"></div>
-  <button id="clearBtn" title="Clear Chat"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
-</div>
-
-<div id="imagePreviewContainer">
-  <img id="imagePreview" src="" alt="Preview">
-  <button id="cancelImageBtn">✕</button>
-</div>
-
-<div class="row" id="inputRow" style="display:none;">
-  <button class="btn" id="musicBtn" title="Music">🎵</button>
-  <button class="btn" id="mediaBtn" title="Media">+</button>
-  <button class="btn" id="toggleCamBtn" title="Toggle Camera"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4zM14 13H6v-2h8v2z"/></svg></button>
-  <button class="btn" id="remoteMicBtn" title="Talk"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
-  <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
-    <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
-    <button id="stopAudioBtn" title="Stop Audio"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
-  </div>
-  <button class="btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
-</div>
-<div id="status" class="status-text" style="display:none;">Ready</div>
-
-<div id="actionMenu">
-  <button class="action-btn" id="menuCamera">📸 Camera</button>
-  <button class="action-btn" id="menuGallery">🖼️ Gallery / File</button>
-  <button class="action-btn" id="menuVideo">🎬 Video</button>
-</div>
-<input type="file" id="cameraUpload" accept="image/*" capture="environment" style="display: none;">
-<input type="file" id="galleryUpload" accept="image/*,.pdf,.txt,.doc,.docx,.csv,.json" style="display: none;">
-<input type="file" id="videoUpload" accept="video/*,audio/*" style="display: none;">
-<input type="file" id="audioUpload" accept="audio/*" multiple style="display: none;">
-<input type="file" id="videoAvatarUpload" accept="video/*" style="display: none;">
-<audio id="bgAudio"></audio>
-<div id="musicMenu"><h4>🎵 Playlist</h4><div id="musicList"></div></div>
-
-<script>
-'use strict';
-
-const firebaseConfig = {
-  apiKey: "AIzaSyCCp08HOuP4vpXlvBkzjOgGAwQoeTsOKJ8",
-  authDomain: "chat-core-app.firebaseapp.com",
-  projectId: "chat-core-app",
-  storageBucket: "chat-core-app.firebasestorage.app",
-  messagingSenderId: "216958872856",
-  appId: "1:216958872856:web:f03d559611b327c91b426d",
-  measurementId: "G-DHB0S6TW96"
-};
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-
-let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
-
-const AUTH_TRANS = {
-  'ar': { loginTitle: 'تسجيل الدخول', registerTitle: 'إنشاء حساب جديد', email: 'البريد الإلكتروني', pass: 'كلمة المرور', btnLogin: 'دخول', btnRegister: 'تسجيل', toggleToReg: 'إنشاء حساب جديد', toggleToLogin: 'لديك حساب بالفعل؟ سجل دخولك', or: 'أو', google: 'تسجيل الدخول بواسطة Google', github: 'تسجيل الدخول بواسطة GitHub', twitter: 'تسجيل الدخول بواسطة X' },
-  'fr': { loginTitle: 'Connexion', registerTitle: 'Créer un compte', email: 'Adresse e-mail', pass: 'Mot de passe', btnLogin: 'Se connecter', btnRegister: "S'inscrire", toggleToReg: 'Créer un compte', toggleToLogin: 'Déjà un compte ? Connectez-vous', or: 'Ou', google: 'Continuer avec Google', github: 'Continuer avec GitHub', twitter: 'Continuer avec X' },
-  'en': { loginTitle: 'Login', registerTitle: 'Create Account', email: 'Email Address', pass: 'Password', btnLogin: 'Login', btnRegister: 'Register', toggleToReg: 'Create Account', toggleToLogin: 'Already have an account? Login', or: 'Or', google: 'Continue with Google', github: 'Continue with GitHub', twitter: 'Continue with X' }
-};
-
-function changeAuthLang(lang) {
-  currentAuthLang = lang;
-  localStorage.setItem('authLang', lang);
-  const htmlRoot = document.getElementById('htmlRoot');
-  htmlRoot.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  htmlRoot.setAttribute('lang', lang);
-  document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
-  const targetBtn = Array.from(document.querySelectorAll('.lang-btn')).find(b => b.textContent.toLowerCase() === lang.toLowerCase());
-  if (targetBtn) targetBtn.classList.add('active');
-  const t = AUTH_TRANS[lang] || AUTH_TRANS['ar'];
-  document.getElementById('authTitle').textContent = isLoginMode ? t.loginTitle : t.registerTitle;
-  document.getElementById('authEmail').placeholder = t.email;
-  document.getElementById('authPassword').placeholder = t.pass;
-  document.getElementById('authSubmitBtn').textContent = isLoginMode ? t.btnLogin : t.btnRegister;
-  document.getElementById('authToggleBtn').textContent = isLoginMode ? t.toggleToReg : t.toggleToLogin;
-  document.getElementById('authDivider').textContent = t.or;
-  document.getElementById('btnAuthGoogle').textContent = '🌐 ' + t.google;
-  document.getElementById('btnAuthGithub').textContent = '🐙 ' + t.github;
-  document.getElementById('btnAuthTwitter').textContent = '🐦 ' + t.twitter;
-}
-function toggleAuthMode() { isLoginMode = !isLoginMode; changeAuthLang(currentAuthLang); document.getElementById('authError').textContent = ''; }
-function showAuthError(msg) { document.getElementById('authError').textContent = msg; }
-function handleEmailAuth() {
-  const email = document.getElementById('authEmail').value;
-  const password = document.getElementById('authPassword').value;
-  if(!email || !password) return showAuthError("Please fill all fields");
-  showAuthError(""); document.getElementById('authSubmitBtn').textContent = "...";
-  if(isLoginMode) auth.signInWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
-  else auth.createUserWithEmailAndPassword(email, password).catch(err => { showAuthError(err.message); changeAuthLang(currentAuthLang); });
-}
-function loginWithGoogle() { const p = new firebase.auth.GoogleAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
-function loginWithGithub() { const p = new firebase.auth.GithubAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
-function loginWithTwitter() { const p = new firebase.auth.TwitterAuthProvider(); auth.signInWithRedirect(p).catch(err => showAuthError(err.message)); }
-function logoutUser() { auth.signOut().then(() => { window.location.reload(); }); }
-auth.getRedirectResult().then(() => {}).catch((e) => showAuthError(e.message));
-auth.onAuthStateChanged(user => {
-  const authOverlay = document.getElementById('authOverlay');
-  const landingOverlay = document.getElementById('landingOverlay');
-  if (user) {
-    currentUser = user;
-    authOverlay.style.display = 'none';
-    landingOverlay.style.display = 'flex';
-    const displayName = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
-    document.getElementById('playerName').value = displayName;
-    if (user.email && !document.getElementById('playerContact').value) {
-      document.getElementById('playerContact').value = user.email;
-    }
-  } else {
-    currentUser = null;
-    authOverlay.style.display = 'flex';
-    landingOverlay.style.display = 'none';
-  }
-});
-changeAuthLang(localStorage.getItem('authLang') || 'ar');
-
-// ==========================================
-// App Logic & Messenger State
-// ==========================================
-const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
-const SERVER_URL = BASE_SERVER_URL + "/chat";
-const TTS_URL = BASE_SERVER_URL + "/tts";
-const ROOM_CREATE_URL = BASE_SERVER_URL + "/rooms/create";
-const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
-const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://');
-const REQUEST_TIMEOUT_MS = 60000;
-const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
-
-function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) {} }
-wakeServer();
-
-const $ = id => document.getElementById(id);
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
-const micA = $('micA'), micB = $('micB'), remoteMicBtn = $('remoteMicBtn'), floatingMicBtn = $('floatingMicBtn'), toggleCamBtn = $('toggleCamBtn');
-const langA = $('langA'), langB = $('langB');
-const clearBtn = $('clearBtn'), statusEl = $('status');
-const avatarWrap = $('avatar-wrap'), avatarLogo = $('avatar-logo'), avatarVideo = $('avatar-video');
-const backBtn = $('backBtn');
-const topHeader = $('topHeader'), remoteBar = $('remoteBar'), roomCodeLabel = $('roomCodeLabel'), onlineCount = $('onlineCount');
-const messengerPanel = $('messengerPanel'), friendsStrip = $('friendsStrip'), friendRequestsBox = $('friendRequestsBox');
-const friendContactInput = $('friendContactInput'), sendFriendReqBtn = $('sendFriendReqBtn');
-const ringtoneSelect = $('ringtoneSelect'), inRoomRingtone = $('inRoomRingtone'), testRingBtn = $('testRingBtn');
-const videoContainer = $('videoContainer'), remoteVideo = $('remoteVideo'), localVideo = $('localVideo'), closeVideoFullscreen = $('closeVideoFullscreen'), tapToPlayOverlay = $('tapToPlayOverlay');
-const imagePreviewContainer = $('imagePreviewContainer'), imagePreview = $('imagePreview'), cancelImageBtn = $('cancelImageBtn');
-const mediaBtn = $('mediaBtn'), actionMenu = $('actionMenu'), menuCamera = $('menuCamera'), menuGallery = $('menuGallery'), menuVideo = $('menuVideo');
-const cameraUpload = $('cameraUpload'), galleryUpload = $('galleryUpload'), videoUpload = $('videoUpload'), audioUpload = $('audioUpload');
-const musicBtn = $('musicBtn'), musicMenu = $('musicMenu'), musicList = $('musicList'), bgAudio = $('bgAudio');
-const uploadBtn = $('uploadBtn'), videoAvatarUpload = $('videoAvatarUpload'), removeAvatarBtn = $('removeAvatarBtn'), closeFullscreen = $('closeFullscreen');
-const transToggleBtnRoom = $('transToggleBtnRoom');
-const transToggleBtnLocal = $('transToggleBtnLocal');
-const voiceSelect = $('voiceSelect');
-
-$('btnLogout').addEventListener('click', logoutUser);
-
-let appMode = 'none';
-let chatHistory = [], isSending = false, isCompressing = false;
-let isTranslatorMode = true;
-let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
-let ws = null, wsReconnectTimer = null, pingInterval = null;
-let myName = 'User', myLang = 'ar', myContact = '', myClientId = '';
-let currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
-let pc = null, localStream = null;
-let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
-let iceCandidatesQueue = [];
-let isCameraOn = true;
-let isWebRtcMicOn = true;
-
-// Messenger Friends & Private Chats per Friend
-let friendsList = JSON.parse(localStorage.getItem('chatcore_friends') || '[]');
-let incomingRequests = [];
-let activeFriendKey = 'ALL';
-let friendThreads = { ALL: [] };
-let currentRingtoneStyle = 'classic';
-
-function saveFriends() {
-  try { localStorage.setItem('chatcore_friends', JSON.stringify(friendsList)); } catch (e) {}
-}
-
-function playRingtone(style = currentRingtoneStyle) {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') ctx.resume();
-
-    const patterns = {
-      classic: [
-        { f: 587.33, t: 0.0, d: 0.14 },
-        { f: 783.99, t: 0.16, d: 0.14 },
-        { f: 587.33, t: 0.34, d: 0.14 },
-        { f: 880.00, t: 0.50, d: 0.22 }
-      ],
-      chime: [
-        { f: 523.25, t: 0.0, d: 0.18 },
-        { f: 659.25, t: 0.15, d: 0.18 },
-        { f: 783.99, t: 0.30, d: 0.25 },
-        { f: 1046.50, t: 0.48, d: 0.30 }
-      ],
-      pulse: [
-        { f: 440, t: 0.0, d: 0.09 },
-        { f: 660, t: 0.11, d: 0.09 },
-        { f: 440, t: 0.22, d: 0.09 },
-        { f: 660, t: 0.33, d: 0.12 }
-      ],
-      bell: [
-        { f: 880, t: 0.0, d: 0.12 },
-        { f: 1174.66, t: 0.14, d: 0.18 },
-        { f: 880, t: 0.36, d: 0.12 },
-        { f: 1318.51, t: 0.50, d: 0.24 }
-      ]
+  <script>
+    const LANGS = {
+      ar: "العربية (ar)",
+      fr: "الفرنسية (fr)",
+      en: "الإنجليزية (en)",
+      de: "الألمانية (de)",
+      tr: "التركية (tr)",
+      it: "الإيطالية (it)",
+      zh: "الصينية (zh)",
+      ru: "الروسية (ru)",
+      es: "الإسبانية (es)",
+      pt: "البرتغالية (pt)",
+      nl: "الهولندية (nl)",
+      no: "النرويجية (no)",
     };
 
-    const notes = patterns[style] || patterns.classic;
-    notes.forEach(n => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = style === 'chime' ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(n.f, ctx.currentTime + n.t);
-      gain.gain.setValueAtTime(0.001, ctx.currentTime + n.t);
-      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + n.t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + n.t + n.d);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + n.t);
-      osc.stop(ctx.currentTime + n.t + n.d + 0.02);
+    const myLangEl = document.getElementById("myLang");
+    const peerLangEl = document.getElementById("peerLang");
+    Object.entries(LANGS).forEach(([code, label]) => {
+      myLangEl.add(new Option(label, code));
+      peerLangEl.add(new Option(label, code));
     });
-    setTimeout(() => { ctx.close().catch(() => {}); }, 1200);
-  } catch (e) {}
-}
+    myLangEl.value = "ar";
+    peerLangEl.value = "fr";
 
-if (ringtoneSelect) {
-  ringtoneSelect.addEventListener('change', () => {
-    currentRingtoneStyle = ringtoneSelect.value;
-    if (inRoomRingtone) inRoomRingtone.value = currentRingtoneStyle;
-    playRingtone(currentRingtoneStyle);
-  });
-}
-if (inRoomRingtone) {
-  inRoomRingtone.addEventListener('change', () => {
-    currentRingtoneStyle = inRoomRingtone.value;
-    if (ringtoneSelect) ringtoneSelect.value = currentRingtoneStyle;
-    playRingtone(currentRingtoneStyle);
-  });
-}
-if (testRingBtn) {
-  testRingBtn.addEventListener('click', () => playRingtone(currentRingtoneStyle));
-}
+    let ws = null;
+    let friends = []; // [{name, contact, lang}]
+    let activeFriendContact = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let ringInterval = null;
+    let pc = null;
+    let localStream = null;
+    let pendingCallerContact = null;
 
-function renderFriendsStrip() {
-  if (!friendsStrip) return;
-  friendsStrip.innerHTML = '';
-
-  const roomChip = document.createElement('button');
-  roomChip.type = 'button';
-  roomChip.className = 'friend-chip' + (activeFriendKey === 'ALL' ? ' active' : '');
-  roomChip.textContent = '💬 الغرفة العامة';
-  roomChip.onclick = () => selectFriendThread('ALL');
-  friendsStrip.appendChild(roomChip);
-
-  friendsList.forEach(fr => {
-    const key = fr.key || fr.contact || fr.name;
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'friend-chip' + (activeFriendKey === key ? ' active' : '');
-    chip.textContent = `👤 ${fr.name}${fr.contact ? ' (' + fr.contact + ')' : ''}`;
-    chip.onclick = () => selectFriendThread(key);
-    friendsStrip.appendChild(chip);
-  });
-}
-
-function renderFriendRequests() {
-  if (!friendRequestsBox) return;
-  friendRequestsBox.innerHTML = '';
-  if (!incomingRequests.length) {
-    friendRequestsBox.style.display = 'none';
-    return;
-  }
-  playRingtone(currentRingtoneStyle);
-  friendRequestsBox.style.display = 'flex';
-  incomingRequests.forEach((req, idx) => {
-    const row = document.createElement('div');
-    row.className = 'req-item';
-    const label = document.createElement('span');
-    label.textContent = `🔔 طلب صداقة من ${req.from_name}${req.from_contact ? ' (' + req.from_contact + ')' : ''}`;
-    const actions = document.createElement('div');
-    actions.className = 'req-actions';
-
-    const acceptBtn = document.createElement('button');
-    acceptBtn.type = 'button';
-    acceptBtn.className = 'mini-btn';
-    acceptBtn.textContent = 'قبول';
-    acceptBtn.onclick = () => {
-      const key = (req.from_contact || req.from_name || req.from_id).toLowerCase();
-      if (!friendsList.some(f => (f.key || '').toLowerCase() === key)) {
-        friendsList.push({
-          key,
-          name: req.from_name || 'صديق',
-          contact: req.from_contact || '',
-          lang: req.from_lang || 'en',
-          id: req.from_id || ''
-        });
-        saveFriends();
-      }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'friend_response', accepted: true, to_id: req.from_id }));
-      }
-      incomingRequests.splice(idx, 1);
-      renderFriendsStrip();
-      renderFriendRequests();
-      selectFriendThread(key);
-    };
-
-    const rejectBtn = document.createElement('button');
-    rejectBtn.type = 'button';
-    rejectBtn.className = 'mini-btn danger';
-    rejectBtn.textContent = 'رفض';
-    rejectBtn.onclick = () => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'friend_response', accepted: false, to_id: req.from_id }));
-      }
-      incomingRequests.splice(idx, 1);
-      renderFriendRequests();
-    };
-
-    actions.appendChild(acceptBtn);
-    actions.appendChild(rejectBtn);
-    row.appendChild(label);
-    row.appendChild(actions);
-    friendRequestsBox.appendChild(row);
-  });
-}
-
-function selectFriendThread(key) {
-  activeFriendKey = key || 'ALL';
-  if (!friendThreads[activeFriendKey]) friendThreads[activeFriendKey] = [];
-  renderFriendsStrip();
-  chatEl.innerHTML = '';
-  friendThreads[activeFriendKey].forEach(item => {
-    appendMessageDom(item.text, item.className, item.lang, item.imageBase64, item.fileMeta);
-  });
-  const targetFriend = friendsList.find(f => (f.key || f.contact || f.name) === activeFriendKey);
-  if (targetFriend) {
-    addMsg(`🔒 محادثة خاصة مع ${targetFriend.name}`, 'bot', targetFriend.lang || 'AUTO', null, null, false);
-  }
-}
-
-if (sendFriendReqBtn) {
-  sendFriendReqBtn.addEventListener('click', () => {
-    const rawTarget = (friendContactInput ? friendContactInput.value : '').trim();
-    if (!rawTarget) return alert('أدخل البريد الإلكتروني أو رقم الهاتف للصديق');
-    const normKey = rawTarget.toLowerCase();
-    if (!friendsList.some(f => (f.key || '').toLowerCase() === normKey)) {
-      friendsList.push({ key: normKey, name: rawTarget, contact: rawTarget, lang: 'en' });
-      saveFriends();
-      renderFriendsStrip();
+    function setStatus(msg) {
+      document.getElementById("statusBar").textContent = msg;
     }
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'friend_request', target_contact: rawTarget }));
+
+    function getBaseUrl() {
+      return document.getElementById("backendUrl").value.trim().replace(/\/+$/, "");
     }
-    playRingtone(currentRingtoneStyle);
-    addMsg(`📤 تم إرسال طلب صداقة إلى ${rawTarget}`, 'bot');
-    if (friendContactInput) friendContactInput.value = '';
-  });
-}
 
-let localRecorder = null;
-let localStreamMic = null;
-let localChunks = [];
-let localStartTime = 0;
-let currentSpeaker = null;
-let isLocalProcessing = false;
-
-let isManualTranslating = false;
-let audioRecorder = null;
-let translationStartTime = 0;
-let translationAudioCtx = null;
-let myIsCaller = false;
-let _rtcInitiated = false;
-
-const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
-function showAppUI() {
-  UI_ELEMENTS.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = (id === 'inputRow' || id === 'chatContainer' || id === 'topHeader' || id === 'extraControls' || id === 'avatar-wrap') ? 'flex' : 'block';
-  });
-}
-
-function setStopBtnVisible(show) {
-  if (!stopAudioBtn) return;
-  stopAudioBtn.classList.toggle('visible', !!show);
-}
-
-const UI_TEXT = {
-  'ar': { name: 'اسمك', create: '➕ إنشاء غرفة', or: 'أو', code: 'كود الغرفة', join: 'انضمام', back: '← رجوع' },
-  'fr': { name: 'Votre Nom', create: '➕ Créer un salon', or: 'Ou', code: 'Code du salon', join: 'Rejoindre', back: '← Retour' },
-  'en': { name: 'Your Name', create: '➕ Create Room', or: 'Or', code: 'Room Code', join: 'Join', back: '← Back' }
-};
-$('playerLang').addEventListener('change', (e) => {
-  const lang = e.target.value;
-  const t = UI_TEXT[lang] || UI_TEXT['en'];
-  $('playerName').placeholder = t.name;
-  $('createRoomBtn').textContent = t.create;
-  $('orText').textContent = t.or;
-  $('joinCodeInput').placeholder = t.code;
-  $('joinRoomBtn').textContent = t.join;
-  $('backToLandingBtn').textContent = t.back;
-});
-
-function updateTranslatorUI() {
-  const textRoom = isTranslatorMode ? '🌐 ON' : '🌐 OFF';
-  const textLocal = isTranslatorMode ? '🌐 Translator ON' : '🌐 Translator OFF';
-  if (transToggleBtnRoom) { transToggleBtnRoom.textContent = textRoom; transToggleBtnRoom.classList.toggle('active', isTranslatorMode); }
-  if (transToggleBtnLocal) { transToggleBtnLocal.textContent = textLocal; transToggleBtnLocal.classList.toggle('active', isTranslatorMode); }
-  if (remoteMicBtn && appMode === 'remote') {
-    if (isTranslatorMode) {
-      remoteMicBtn.style.background = isManualTranslating ? '#ef4444' : 'linear-gradient(135deg, #11998e, #38ef7d)';
-      remoteMicBtn.classList.toggle('recording', isManualTranslating);
-    } else {
-      remoteMicBtn.style.background = isWebRtcMicOn ? 'linear-gradient(135deg, #11998e, #38ef7d)' : '#ef4444';
-      remoteMicBtn.classList.remove('recording');
-    }
-  }
-  if (floatingMicBtn) {
-    floatingMicBtn.classList.toggle('recording', isManualTranslating || (!isTranslatorMode && !isWebRtcMicOn));
-    floatingMicBtn.style.background = (isManualTranslating || (!isTranslatorMode && !isWebRtcMicOn)) ? '#ef4444' : 'linear-gradient(135deg, #11998e, #38ef7d)';
-  }
-}
-
-function setTranslatorMode(isOn) {
-  isTranslatorMode = isOn;
-  updateTranslatorUI();
-  if (appMode === 'remote') {
-    if (isOn) {
-      if (isManualTranslating) stopManualTranslation();
-      if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
-      isWebRtcMicOn = false;
-    } else {
-      if (isManualTranslating) stopManualTranslation();
-      if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true);
-      isWebRtcMicOn = true;
-    }
-  }
-  resetStatus();
-}
-if (transToggleBtnRoom) transToggleBtnRoom.addEventListener('click', () => setTranslatorMode(!isTranslatorMode));
-if (transToggleBtnLocal) transToggleBtnLocal.addEventListener('click', () => setTranslatorMode(!isTranslatorMode));
-
-function setStatus(s) { statusEl.textContent = s; }
-function resetStatus() {
-  if (appMode === 'remote') {
-    if (isTranslatorMode) setStatus(isManualTranslating ? '🎤 Recording... Press mic to stop & translate' : 'Translator Mode: Press mic to talk');
-    else setStatus('Phone Mode: Mic is live');
-  } else {
-    setStatus(isTranslatorMode ? 'Translator Mode ON 🌐' : 'Chat Mode ON 💬');
-  }
-}
-function setBusy(busy) { isSending = busy; sendBtn.disabled = busy || isCompressing; }
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-
-function appendMessageDom(text, className, lang, imageBase64 = null, fileMeta = null) {
-  const div = document.createElement('div');
-  div.className = 'msg ' + className;
-  div.setAttribute('dir', 'auto');
-  const displayLang = lang ? String(lang).toUpperCase() : 'AUTO';
-  if (displayLang !== 'AUTO' || className === 'user-b' || className === 'user-a') {
-    const tag = document.createElement('span'); tag.className = 'lang-tag'; tag.textContent = displayLang;
-    div.appendChild(tag);
-  }
-  if (imageBase64) {
-    const img = document.createElement('img');
-    img.src = imageBase64; img.style.maxWidth = '170px'; img.style.borderRadius = '8px'; img.style.display = 'block'; img.style.marginTop = '5px'; img.style.border = '2px solid rgba(255,255,255,0.2)'; img.style.cursor = 'pointer';
-    img.onclick = (e) => { e.stopPropagation(); window.open(imageBase64, '_blank'); };
-    div.appendChild(img);
-  }
-  if (fileMeta && fileMeta.name) {
-    const link = document.createElement('a');
-    link.href = fileMeta.url || '#';
-    link.download = fileMeta.name;
-    link.textContent = `📎 ${fileMeta.name}`;
-    link.style.display = 'block';
-    link.style.marginTop = '6px';
-    link.style.color = '#e0f2fe';
-    link.style.textDecoration = 'underline';
-    link.onclick = (e) => e.stopPropagation();
-    div.appendChild(link);
-  }
-  if (text) {
-    div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
-    div.addEventListener('click', () => {
-      if (isSending || appMode === 'remote') return;
-      div.style.opacity = '0.5'; setTimeout(() => div.style.opacity = '1', 200);
-      if (isTranslatorMode) speak(text, lang || langA.value);
-    });
-  }
-  chatEl.appendChild(div);
-  chatEl.scrollTop = chatEl.scrollHeight;
-}
-
-function addMsg(text, className, lang, imageBase64 = null, fileMeta = null, storeThread = true) {
-  if (storeThread && appMode === 'remote') {
-    const key = activeFriendKey || 'ALL';
-    if (!friendThreads[key]) friendThreads[key] = [];
-    friendThreads[key].push({ text, className, lang, imageBase64, fileMeta });
-  }
-  appendMessageDom(text, className, lang, imageBase64, fileMeta);
-}
-
-function unlockAudio() {
-  if ('speechSynthesis' in window) { try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {} }
-  try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch (e) {}
-}
-document.body.addEventListener('click', unlockAudio, { once: true });
-function fetchWithTimeout(url, options, timeoutMs) {
-  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
-}
-function langNameFor(code) {
-  return {
-    'ar': 'Arabic', 'en': 'English', 'fr': 'French', 'de': 'German',
-    'tr': 'Turkish', 'it': 'Italian', 'zh': 'Chinese', 'ru': 'Russian',
-    'es': 'Spanish', 'pt': 'Portuguese', 'nl': 'Dutch', 'no': 'Norwegian'
-  }[code] || 'English';
-}
-function localeFor(code) {
-  return {
-    'ar': 'ar', 'en': 'en-US', 'fr': 'fr-FR', 'de': 'de-DE',
-    'tr': 'tr-TR', 'it': 'it-IT', 'zh': 'zh-CN', 'ru': 'ru-RU',
-    'es': 'es-ES', 'pt': 'pt-PT', 'nl': 'nl-NL', 'no': 'no-NO'
-  }[code] || 'en-US';
-}
-function cleanTextForTTS(text) {
-  if (!text) return "";
-  return text
-    .replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1F018}-\u{1F270}\u{238C}-\u{2454}\u{20D0}-\u{20FF}\u{FE0F}]/gu, '')
-    .replace(/[*_#`~|\\\/<>()\[\]{}«»"']/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-function compressImage(base64Str, maxWidth = 800, quality = 0.7) {
-  return new Promise((resolve) => {
-    const img = new Image(); img.src = base64Str;
-    img.onload = () => {
-      const canvas = document.createElement('canvas'); let width = img.width, height = img.height;
-      if (width > maxWidth) { height = Math.round((height * maxWidth) / width); width = maxWidth; }
-      canvas.width = width; canvas.height = height;
-      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL('image/jpeg', quality));
-    };
-    img.onerror = () => resolve(base64Str);
-  });
-}
-
-function setModeUI(mode) {
-  appMode = mode;
-  UI_ELEMENTS.forEach(id => document.getElementById(id).style.display = 'none');
-  remoteBar.style.display = 'none'; messengerPanel.style.display = 'none';
-  remoteMicBtn.style.display = 'none'; toggleCamBtn.style.display = 'none';
-  mediaBtn.style.display = 'none'; musicBtn.style.display = 'none';
-  uploadBtn.style.display = 'none'; voiceSelect.style.display = 'none';
-  videoContainer.style.display = 'none';
-  $('friendSection').style.display = 'none'; micA.style.display = 'none'; micB.style.display = 'none';
-  tapToPlayOverlay.style.display = 'none';
-  if (mode === 'local') {
-    document.body.classList.remove('remote-mode');
-    showAppUI();
-    mediaBtn.style.display = 'flex'; musicBtn.style.display = 'flex';
-    uploadBtn.style.display = 'inline-block'; voiceSelect.style.display = 'inline-block';
-    if (transToggleBtnLocal) transToggleBtnLocal.style.display = 'inline-block';
-    if (transToggleBtnRoom) transToggleBtnRoom.style.display = 'none';
-    $('friendSection').style.display = 'flex'; micA.style.display = 'flex'; micB.style.display = 'flex';
-  } else if (mode === 'remote') {
-    document.body.classList.add('remote-mode');
-    showAppUI();
-    remoteBar.style.display = 'flex'; messengerPanel.style.display = 'flex';
-    remoteMicBtn.style.display = 'flex'; toggleCamBtn.style.display = 'flex';
-    mediaBtn.style.display = 'flex'; voiceSelect.style.display = 'inline-block';
-    if (transToggleBtnLocal) transToggleBtnLocal.style.display = 'none';
-    if (transToggleBtnRoom) transToggleBtnRoom.style.display = 'block';
-    renderFriendsStrip();
-    renderFriendRequests();
-  }
-  updateTranslatorUI();
-}
-$('btnLocal').addEventListener('click', () => { $('landingOverlay').style.display = 'none'; setModeUI('local'); resetStatus(); });
-$('btnRemote').addEventListener('click', () => {
-  currentRingtoneStyle = ringtoneSelect ? ringtoneSelect.value : 'classic';
-  if (inRoomRingtone) inRoomRingtone.value = currentRingtoneStyle;
-  $('landingOverlay').style.display = 'none';
-  $('remoteJoinOverlay').style.display = 'flex';
-});
-$('backToLandingBtn').addEventListener('click', () => { $('remoteJoinOverlay').style.display = 'none'; $('landingOverlay').style.display = 'flex'; });
-
-backBtn.addEventListener('click', async () => {
-  if (isManualTranslating) stopManualTranslation();
-  if (localRecorder && localRecorder.state === 'recording') localRecorder.stop();
-  stopAudio();
-  if (appMode === 'remote') {
-    shouldReconnect = false; if (wsReconnectTimer) clearTimeout(wsReconnectTimer); stopPing(); if (ws) ws.close();
-    if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-    if (pc) { pc.close(); pc = null; }
-    iceCandidatesQueue = []; videoContainer.style.display = 'none'; document.body.classList.remove('video-maximized'); remoteVideo.srcObject = null; localVideo.srcObject = null;
-    appMode = 'none'; setModeUI('none'); remoteBar.style.display = 'none'; messengerPanel.style.display = 'none';
-    UI_ELEMENTS.forEach(id => document.getElementById(id).style.display = 'none');
-    chatEl.innerHTML = ''; currentRoomCode = ''; $('landingOverlay').style.display = 'flex';
-  } else {
-    chatEl.innerHTML = ''; chatHistory = []; appMode = 'none'; setModeUI('none');
-    UI_ELEMENTS.forEach(id => document.getElementById(id).style.display = 'none');
-    $('landingOverlay').style.display = 'flex';
-  }
-});
-
-tapToPlayOverlay.addEventListener('click', () => {
-  remoteVideo.muted = false;
-  remoteVideo.play().then(() => { tapToPlayOverlay.style.display = 'none'; }).catch(e => console.log(e));
-});
-videoContainer.addEventListener('click', (e) => { if (e.target === closeVideoFullscreen || closeVideoFullscreen.contains(e.target) || e.target === tapToPlayOverlay) return; document.body.classList.toggle('video-maximized'); });
-localVideo.addEventListener('click', (e) => { e.stopPropagation(); });
-closeVideoFullscreen.addEventListener('click', (e) => { e.stopPropagation(); document.body.classList.remove('video-maximized'); });
-langA.addEventListener('change', () => {
-  if (appMode === 'remote') {
-    myLang = langA.value;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'change_lang', lang: myLang }));
-    addMsg(`تم تغيير لغتك إلى ${langA.options[langA.selectedIndex].text}`, 'bot');
-  }
-});
-$('copyRoomBtn').addEventListener('click', () => {
-  if (!currentRoomCode) return;
-  navigator.clipboard.writeText(currentRoomCode).then(() => { setStatus('Code copied!'); setTimeout(resetStatus, 2000); }).catch(() => alert('Room Code: ' + currentRoomCode));
-});
-avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
-closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
-clearBtn.addEventListener('click', () => {
-  chatEl.innerHTML = '';
-  chatHistory = [];
-  if (appMode === 'remote') friendThreads[activeFriendKey || 'ALL'] = [];
-  stopAudio();
-  addMsg('Chat cleared.', 'bot', 'AUTO', null, null, false);
-});
-stopAudioBtn.addEventListener('click', () => { stopAudio(); if (isManualTranslating) stopManualTranslation(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
-toggleCamBtn.addEventListener('click', async () => {
-  isCameraOn = !isCameraOn;
-  toggleCamBtn.classList.toggle('off', !isCameraOn);
-  toggleCamBtn.innerHTML = isCameraOn
-    ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4zM14 13H6v-2h8v2z"/></svg>'
-    : '<svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4zM10 16H6v-2h4v2zm4-4H6v-2h8v2z"/></svg>';
-  if (localStream) { const videoTrack = localStream.getVideoTracks()[0]; if (videoTrack) { videoTrack.enabled = isCameraOn; } }
-});
-
-async function startVideoCall(isCaller = false) {
-  if (!localStream) {
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
-      });
-      localVideo.srcObject = localStream; videoContainer.style.display = 'block';
-      isCameraOn = true; toggleCamBtn.classList.remove('off');
-      isWebRtcMicOn = !isTranslatorMode;
-      localStream.getAudioTracks().forEach(t => t.enabled = isWebRtcMicOn);
-      resetStatus();
-    } catch (err) { addMsg('⚠️ تعذر الوصول إلى الكاميرا أو المايك.', 'bot'); return; }
-  }
-  if (!pc) {
-    const iceServers = [
-      { urls: 'stun:stun.relay.metered.ca:80' },
-      { urls: 'turn:global.relay.metered.ca:80', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' },
-      { urls: 'turn:global.relay.metered.ca:443', username: '4201486c5fb862688f36878e', credential: 'r55gTJrk5t/MiLew' }
-    ];
-    pc = new RTCPeerConnection({ iceServers: iceServers });
-    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-    pc.ontrack = (event) => {
-      remoteVideo.srcObject = event.streams[0];
-      remoteVideo.play().catch(e => { tapToPlayOverlay.style.display = 'flex'; });
-      setStatus('✅ تم الاتصال بالفيديو!');
-    };
-    pc.onicecandidate = (event) => { if (event.candidate && ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'rtc-ice', candidate: event.candidate })); } };
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
-        setStatus('⚠️ إعادة الاتصال بالفيديو...');
-        pc.restartIce();
-        if (isCaller) pc.createOffer({ iceRestart: true }).then(offer => { pc.setLocalDescription(offer); ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); });
-      }
-    };
-  }
-  if (isCaller) {
-    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); setStatus('📡 جاري طلب الاتصال...');
-  }
-}
-
-// ==========================================
-// FACE-TO-FACE
-// ==========================================
-async function toggleLocalMic(speaker) {
-  if (isLocalProcessing) return;
-  unlockAudio();
-
-  if (localRecorder && localRecorder.state === 'recording') {
-    localRecorder.stop();
-    micA.classList.remove('recording');
-    micB.classList.remove('recording');
-    setStatus('⏳ Processing...');
-    return;
-  }
-
-  if (localRecorder) { try { localRecorder.stop(); } catch(e){} }
-
-  currentSpeaker = speaker;
-  const lang = speaker === 'A' ? langA.value : langB.value;
-  const targetLang = speaker === 'A' ? langB.value : langA.value;
-  const btn = speaker === 'A' ? micA : micB;
-
-  try {
-    localStreamMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = audioCtx.createMediaStreamSource(localStreamMic);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    source.connect(analyser);
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0;
-    const rmsInterval = setInterval(() => {
-      analyser.getFloatTimeDomainData(rmsBuffer);
-      let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-      const rms = Math.sqrt(sum / rmsBuffer.length);
-      if (rms > rmsMax) rmsMax = rms;
-    }, 100);
-
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    localRecorder = new MediaRecorder(localStreamMic, { mimeType });
-    localChunks = [];
-
-    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
-
-    localRecorder.onstop = async () => {
-      clearInterval(rmsInterval);
-      if (localStreamMic) { localStreamMic.getTracks().forEach(t => t.stop()); localStreamMic = null; }
-      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
-
-      const durationMs = Date.now() - localStartTime;
-
-      if (durationMs < 700 || rmsMax < 0.004) {
-        isLocalProcessing = false;
-        setStopBtnVisible(false);
-        unlockMics();
-        if (durationMs >= 700) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
-        return;
-      }
-
-      isLocalProcessing = true;
-      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
-      setStatus('⏳ جاري استخراج النص والترجمة...');
-
-      const formData = new FormData();
-      formData.append('file', blob, 'audio.webm');
-      formData.append('target_lang', targetLang);
-      formData.append('language', lang);
-      formData.append('duration_ms', String(durationMs));
-
+    // نغمة رنين بسيطة عبر Web Audio API بدون ملفات خارجية
+    function playBeep(freq = 660, duration = 0.25) {
       try {
-        const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, REQUEST_TIMEOUT_MS);
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, duration * 1000);
+      } catch (_) {}
+    }
 
-        if (data.original && data.original.trim().length > 0) {
-          addMsg(`You: ${data.original.trim()}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
-          if (isTranslatorMode) {
-            if (data.translated && data.translated.trim()) {
-              addMsg(`↳ ${data.translated.trim()}`, 'bot', targetLang);
-              speak(data.translated.trim(), targetLang);
-            } else {
-              await ask(data.original.trim(), lang, targetLang, speaker);
-            }
-          } else {
-            await ask(data.original.trim(), lang, lang, speaker);
-          }
-        } else {
-          addMsg('⚠️ لم يتم التعرف على كلام.', 'bot');
+    function playRingtoneOnce() {
+      const style = document.getElementById("ringtoneSelect").value;
+      if (style === "pulse") {
+        playBeep(780, 0.15);
+        setTimeout(() => playBeep(880, 0.15), 180);
+      } else if (style === "chime") {
+        playBeep(523, 0.22);
+        setTimeout(() => playBeep(659, 0.22), 240);
+      } else {
+        playBeep(660, 0.3);
+      }
+    }
+
+    function startRingingLoop() {
+      stopRingingLoop();
+      playRingtoneOnce();
+      ringInterval = setInterval(playRingtoneOnce, 1400);
+    }
+
+    function stopRingingLoop() {
+      if (ringInterval) {
+        clearInterval(ringInterval);
+        ringInterval = null;
+      }
+    }
+
+    document.getElementById("testRingBtn").onclick = () => playRingtoneOnce();
+
+    // التبديل بين Face-to-Face و Messenger
+    document.getElementById("modeFaceBtn").onclick = () => {
+      document.getElementById("faceSection").classList.remove("hidden");
+      document.getElementById("remoteSection").classList.add("hidden");
+      document.getElementById("modeFaceBtn").className = "green";
+      document.getElementById("modeRemoteBtn").className = "gray";
+    };
+
+    document.getElementById("modeRemoteBtn").onclick = () => {
+      document.getElementById("remoteSection").classList.remove("hidden");
+      document.getElementById("faceSection").classList.add("hidden");
+      document.getElementById("modeRemoteBtn").className = "green";
+      document.getElementById("modeFaceBtn").className = "gray";
+    };
+
+    async function speakText(text, lang) {
+      if (!text) return;
+      try {
+        const res = await fetch(`${getBaseUrl()}/tts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, lang }),
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.play().catch(() => {});
+      } catch (_) {}
+    }
+
+    async function startMicRecording(onFinishedBlob) {
+      if (isRecording) return;
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setStatus("❌ المتصفح لا يدعم الوصول للميكروفون في هذا السياق (استخدم HTTPS أو localhost).");
+          return;
         }
-      } catch(e) {
-        addMsg('⚠️ تعذر إتمام الترجمة الصوتية: ' + (e.message || e), 'bot');
-      } finally {
-        isLocalProcessing = false;
-        setStopBtnVisible(false);
-        unlockMics();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        isRecording = true;
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          isRecording = false;
+          document.getElementById("micFaceBtn").classList.remove("hidden");
+          document.getElementById("stopFaceMicBtn").classList.add("hidden");
+          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          if (blob.size < 200) {
+            setStatus("⚠️ لم يتم التقاط صوت كافٍ. حاول التحدث لفترة أطول قليلاً.");
+            return;
+          }
+          await onFinishedBlob(blob);
+        };
+
+        mediaRecorder.start();
+        document.getElementById("micFaceBtn").classList.add("hidden");
+        document.getElementById("stopFaceMicBtn").classList.remove("hidden");
+        setStatus("🎤 جاري التسجيل... اضغط إيقاف التسجيل عند الانتهاء.");
+      } catch (err) {
+        isRecording = false;
+        document.getElementById("micFaceBtn").classList.remove("hidden");
+        document.getElementById("stopFaceMicBtn").classList.add("hidden");
+        setStatus(`❌ تعذر تشغيل الميكروفون: ${err.name || err.message}`);
+      }
+    }
+
+    function stopMicRecording() {
+      if (mediaRecorder && isRecording && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    }
+
+    async function processAudioBlob(blob, srcLang, tgtLang) {
+      setStatus("⏳ جاري تفريغ الصوت وترجمته...");
+      const fd = new FormData();
+      fd.append("file", blob, "voice.webm");
+      fd.append("source_lang", srcLang);
+      fd.append("target_lang", tgtLang);
+      fd.append("translate", "true");
+
+      const res = await fetch(`${getBaseUrl()}/transcribe`, { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "فشل التفريغ أو الترجمة");
+      }
+      return {
+        transcript: data.transcript || "",
+        translated: data.translated_text || data.transcript || "",
+      };
+    }
+
+    // أزرار Face-to-Face
+    document.getElementById("micFaceBtn").onclick = () => {
+      startMicRecording(async (blob) => {
+        try {
+          const { transcript, translated } = await processAudioBlob(blob, myLangEl.value, peerLangEl.value);
+          document.getElementById("faceOriginal").textContent = transcript || "—";
+          document.getElementById("faceTranslated").textContent = translated || "—";
+          setStatus("✅ تم التفريغ والترجمة بنجاح.");
+          await speakText(translated, peerLangEl.value);
+        } catch (e) {
+          setStatus(`❌ خطأ: ${e.message}`);
+        }
+      });
+    };
+
+    document.getElementById("stopFaceMicBtn").onclick = () => stopMicRecording();
+
+    document.getElementById("faceTranslateBtn").onclick = async () => {
+      const txt = document.getElementById("faceTextInput").value.trim();
+      if (!txt) return;
+      setStatus("⏳ جاري الترجمة...");
+      try {
+        const res = await fetch(`${getBaseUrl()}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: txt, source_lang: myLangEl.value, target_lang: peerLangEl.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "فشلت الترجمة");
+        const out = data.translated_text || data.reply || txt;
+        document.getElementById("faceOriginal").textContent = txt;
+        document.getElementById("faceTranslated").textContent = out;
+        setStatus("✅ تمت الترجمة.");
+        await speakText(out, peerLangEl.value);
+      } catch (e) {
+        setStatus(`❌ خطأ: ${e.message}`);
       }
     };
 
-    localRecorder.start();
-    localStartTime = Date.now();
-    setStopBtnVisible(true);
-    btn.classList.add('recording');
-    micA.disabled = speaker !== 'A';
-    micB.disabled = speaker !== 'B';
-    setStatus(`🎤 Listening (${speaker === 'A' ? 'You' : 'Friend'})...`);
-  } catch (e) {
-    addMsg("⚠️ تعذر الوصول للمايك.", "bot");
-    isLocalProcessing = false;
-    setStopBtnVisible(false);
-    unlockMics();
-  }
-}
-function unlockMics() {
-  micA.disabled = false; micB.disabled = false;
-  micA.classList.remove('recording'); micB.classList.remove('recording');
-  resetStatus();
-}
-micA.addEventListener('click', () => toggleLocalMic('A'));
-micB.addEventListener('click', () => toggleLocalMic('B'));
+    // الاتصال بالغرفة WebSocket
+    function sendWs(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+      }
+      setStatus("⚠️ لست متصلاً بالغرفة بعد. اضغط على دخول الغرفة أولاً.");
+      return false;
+    }
 
-// ==========================================
-// REMOTE: Smart Chunking Translation
-// ==========================================
-async function startManualTranslation() {
-  if (isManualTranslating) return;
-  try {
-    const transStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
-    });
-    const rawTrack = transStream.getAudioTracks()[0];
+    function appendMessage(sender, text, isMe, mediaUrl = null, mediaName = null) {
+      const box = document.getElementById("messagesBox");
+      const div = document.createElement("div");
+      div.className = `msg ${isMe ? "me" : "them"}`;
+      div.innerHTML = `<strong>${sender}:</strong><div>${text || ""}</div>`;
+      if (mediaUrl) {
+        if (mediaUrl.startsWith("data:image/")) {
+          div.innerHTML += `<img src="${mediaUrl}" style="max-width:220px;border-radius:8px;margin-top:6px;" />`;
+        } else if (mediaUrl.startsWith("data:video/")) {
+          div.innerHTML += `<video src="${mediaUrl}" controls style="max-width:240px;margin-top:6px;"></video>`;
+        } else {
+          div.innerHTML += `<div style="margin-top:6px;"><a href="${mediaUrl}" download="${mediaName || "file"}" style="color:#fde047;">📎 ${mediaName || "تحميل ملف"}</a></div>`;
+        }
+      }
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
 
-    translationAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = translationAudioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
-    const hp = translationAudioCtx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 80;
-    const analyser = translationAudioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    const destination = translationAudioCtx.createMediaStreamDestination();
-    source.connect(hp); hp.connect(analyser); analyser.connect(destination);
+    function renderFriends() {
+      const list = document.getElementById("friendsList");
+      list.innerHTML = "";
+      const allItem = document.createElement("div");
+      allItem.className = `friend-item ${activeFriendContact === null ? "active" : ""}`;
+      allItem.innerHTML = `<span>دردشة الغرفة العامة</span>`;
+      allItem.onclick = () => {
+        activeFriendContact = null;
+        document.getElementById("activeChatTitle").textContent = "المحادثة العامة للغرفة";
+        renderFriends();
+      };
+      list.appendChild(allItem);
 
-    const filteredTrack = destination.stream.getAudioTracks()[0];
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0;
-    let silenceStart = Date.now();
-    let chunkStartTime = Date.now();
+      friends.forEach((f) => {
+        const item = document.createElement("div");
+        item.className = `friend-item ${activeFriendContact === f.contact ? "active" : ""}`;
+        item.innerHTML = `<span>${f.name || f.contact}</span><small>${f.contact}</small>`;
+        item.onclick = () => {
+          activeFriendContact = f.contact;
+          if (f.lang && LANGS[f.lang]) peerLangEl.value = f.lang;
+          document.getElementById("activeChatTitle").textContent = `محادثة مع: ${f.name || f.contact}`;
+          renderFriends();
+        };
+        list.appendChild(item);
+      });
+    }
 
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    document.getElementById("connectRoomBtn").onclick = () => {
+      const room = (document.getElementById("roomCode").value || "ROOM1").trim().toUpperCase();
+      const name = (document.getElementById("myName").value || "مستخدم").trim();
+      const contact = (document.getElementById("myContact").value || "").trim().toLowerCase();
+      const wsBase = getBaseUrl().replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
 
-    const startNewChunk = () => {
-      audioRecorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
-      let chunks = [];
-      audioRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      if (ws) ws.close();
+      ws = new WebSocket(`${wsBase}/ws/${encodeURIComponent(room)}`);
 
-      audioRecorder.onstop = async () => {
-        const durationMs = Date.now() - chunkStartTime;
-        if (chunks.length === 0 || durationMs < 800 || rmsMax < 0.005) return;
-
-        const blob = new Blob(chunks, { type: mimeType });
-        const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', myLang);
-        formData.append('language', myLang);
-        formData.append('duration_ms', String(durationMs));
-
-        try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              addMsg(`You: ${data.original}`, 'user-a', myLang);
-              sendRemoteMessage(data.original);
-            }
-          }
-        } catch(e) { console.warn('Audio chunk upload failed', e); }
+      ws.onopen = () => {
+        document.getElementById("wsStatus").textContent = `متصل (${room})`;
+        setStatus(`✅ تم الاتصال بالغرفة ${room}`);
+        sendWs({ type: "profile", name, contact, lang: myLangEl.value });
       };
 
-      audioRecorder.start();
-      chunkStartTime = Date.now();
-      rmsMax = 0;
-      silenceStart = Date.now();
+      ws.onclose = () => {
+        document.getElementById("wsStatus").textContent = "غير متصل";
+        setStatus("⚠️ انقطع الاتصال بالغرفة.");
+      };
+
+      ws.onmessage = async (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === "presence" || msg.type === "peer_profile") {
+          if (typeof msg.count === "number") {
+            document.getElementById("roomCountBadge").textContent = `المتصلون: ${msg.count}`;
+          }
+          if (msg.from_contact && !friends.some((x) => x.contact === msg.from_contact)) {
+            friends.push({ name: msg.from_name || msg.from_contact, contact: msg.from_contact, lang: msg.from_lang || "ar" });
+            renderFriends();
+          }
+        } else if (msg.type === "friend_request") {
+          playRingtoneOnce();
+          const box = document.getElementById("friendRequestsList");
+          if (box.textContent.includes("لا توجد طلبات")) box.innerHTML = "";
+          const reqDiv = document.createElement("div");
+          reqDiv.className = "friend-item";
+          reqDiv.innerHTML = `
+            <div><strong>${msg.from_name || msg.from_contact}</strong><br/><small>${msg.from_contact}</small></div>
+            <div class="row">
+              <button class="green accept-fr">قبول</button>
+              <button class="red reject-fr">رفض</button>
+            </div>
+          `;
+          reqDiv.querySelector(".accept-fr").onclick = () => {
+            if (!friends.some((x) => x.contact === msg.from_contact)) {
+              friends.push({ name: msg.from_name || msg.from_contact, contact: msg.from_contact, lang: msg.from_lang || "ar" });
+              renderFriends();
+            }
+            sendWs({
+              type: "friend_response",
+              to_contact: msg.from_contact,
+              from_name: document.getElementById("myName").value.trim(),
+              from_contact: document.getElementById("myContact").value.trim().toLowerCase(),
+              accepted: true,
+            });
+            reqDiv.remove();
+          };
+          reqDiv.querySelector(".reject-fr").onclick = () => {
+            sendWs({
+              type: "friend_response",
+              to_contact: msg.from_contact,
+              from_name: document.getElementById("myName").value.trim(),
+              from_contact: document.getElementById("myContact").value.trim().toLowerCase(),
+              accepted: false,
+            });
+            reqDiv.remove();
+          };
+          box.appendChild(reqDiv);
+          setStatus(`📩 وصل طلب صداقة من ${msg.from_name || msg.from_contact}`);
+        } else if (msg.type === "friend_response") {
+          if (msg.accepted) {
+            if (!friends.some((x) => x.contact === msg.from_contact)) {
+              friends.push({ name: msg.from_name || msg.from_contact, contact: msg.from_contact, lang: "ar" });
+              renderFriends();
+            }
+            setStatus(`✅ وافق ${msg.from_name || msg.from_contact} على طلب الصداقة.`);
+          } else {
+            setStatus(`❌ رفض ${msg.from_name || msg.from_contact} طلب الصداقة.`);
+          }
+        } else if (msg.type === "chat_msg") {
+          let displayText = msg.text || "";
+          if (displayText && msg.lang && msg.lang !== myLangEl.value) {
+            try {
+              const r = await fetch(`${getBaseUrl()}/chat`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: displayText, source_lang: msg.lang, target_lang: myLangEl.value }),
+              });
+              const d = await r.json();
+              if (d.translated_text) {
+                displayText = `${d.translated_text} (${displayText})`;
+              }
+            } catch (_) {}
+          }
+          appendMessage(msg.from_name || "صديق", displayText, false, msg.media_url, msg.media_name);
+        } else if (msg.type === "call_request") {
+          pendingCallerContact = msg.from_contact || null;
+          document.getElementById("incomingCallText").textContent = `${msg.from_name || "صديقك"} يطلب الاتصال بك الآن.`;
+          document.getElementById("incomingCallModal").classList.remove("hidden");
+          startRingingLoop();
+          setStatus(`📞 طلب اتصال وارد من ${msg.from_name || "صديقك"}...`);
+        } else if (msg.type === "call_response") {
+          stopRingingLoop();
+          if (msg.accepted) {
+            setStatus("✅ وافق الطرف الآخر على الاتصال! جاري فتح المكالمة...");
+            await initWebRTC(true);
+          } else {
+            setStatus("❌ رفض الطرف الآخر طلب الاتصال.");
+          }
+        } else if (msg.type === "call_hangup") {
+          stopRingingLoop();
+          closeCall(false);
+          setStatus("📵 تم إنهاء المكالمة.");
+        } else if (msg.type === "webrtc_offer" && pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendWs({ type: "webrtc_answer", answer });
+        } else if (msg.type === "webrtc_answer" && pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+        } else if (msg.type === "webrtc_ice" && pc && msg.candidate) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
+        }
+      };
     };
 
-    startNewChunk();
+    document.getElementById("sendFriendReqBtn").onclick = () => {
+      const target = document.getElementById("friendContactInput").value.trim().toLowerCase();
+      if (!target) return;
+      if (sendWs({
+        type: "friend_request",
+        to_contact: target,
+        from_name: document.getElementById("myName").value.trim(),
+        from_contact: document.getElementById("myContact").value.trim().toLowerCase(),
+        from_lang: myLangEl.value,
+      })) {
+        setStatus(`📨 تم إرسال طلب الصداقة إلى ${target}`);
+      }
+    };
 
-    const vadInterval = setInterval(() => {
-      if (!isManualTranslating) return;
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-        const rms = Math.sqrt(sum / rmsBuffer.length);
+    async function sendTextChat(rawText, mediaUrl = null, mediaName = null) {
+      const text = (rawText || "").trim();
+      if (!text && !mediaUrl) return;
+      const myName = document.getElementById("myName").value.trim() || "أنا";
+      const myContact = document.getElementById("myContact").value.trim().toLowerCase();
 
-        if (rms > 0.01) {
-          if (rms > rmsMax) rmsMax = rms;
-          silenceStart = Date.now();
-        } else {
-          if (Date.now() - silenceStart > 1500 && audioRecorder.state === 'recording') {
-             audioRecorder.stop();
-             startNewChunk();
-          }
-        }
-      } catch(e){}
-    }, 200);
+      let translatedForPeer = text;
+      if (text && myLangEl.value !== peerLangEl.value) {
+        try {
+          const r = await fetch(`${getBaseUrl()}/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, source_lang: myLangEl.value, target_lang: peerLangEl.value }),
+          });
+          const d = await r.json();
+          if (d.translated_text) translatedForPeer = d.translated_text;
+        } catch (_) {}
+      }
 
-    translationStartTime = Date.now();
-    isManualTranslating = true;
-    setStopBtnVisible(true);
-    updateTranslatorUI();
-    setStatus('🎤 Recording... Press mic to stop & translate');
-
-    window._vadInterval = vadInterval;
-    window._rawTrack = rawTrack;
-
-  } catch (e) {
-    console.error("Mic access failed", e);
-    addMsg("⚠️ تعذر الوصول للمايك.", 'bot');
-  }
-}
-function stopManualTranslation() {
-  if (!isManualTranslating) return;
-  isManualTranslating = false;
-  setStopBtnVisible(false);
-
-  if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
-  if (window._rawTrack) { try { window._rawTrack.stop(); } catch(e){} window._rawTrack = null; }
-
-  if (audioRecorder && audioRecorder.state === 'recording') {
-    audioRecorder.stop();
-  }
-
-  try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') translationAudioCtx.close(); } catch(e){}
-  translationAudioCtx = null;
-
-  updateTranslatorUI();
-}
-
-sendBtn.addEventListener('click', () => {
-  const t = inputEl.value.trim();
-  if (appMode === 'remote') {
-    if (t) { addMsg(`You: ${t}`, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; }
-  } else {
-    if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value, attachedImageBase64); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; }
-  }
-});
-inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
-
-function buildSystemPrompt(targetLang, sourceLang) {
-  if (isTranslatorMode) {
-    return `You are a highly accurate translation engine. Translate the following text from ${langNameFor(sourceLang)} to ${langNameFor(targetLang)}. You must output ONLY the translated text in ${langNameFor(targetLang)}. Do NOT repeat the original text. Do NOT explain.`;
-  }
-  return `You are Chat-Core, a helpful assistant. You must reply ONLY in ${langNameFor(targetLang)}. Never use any other language.`;
-}
-
-async function ask(text, sourceLang, targetLang, speaker) {
-  if (isSending) return;
-  setBusy(true);
-  setStatus('Processing...');
-  try {
-    const messages = [{ role: 'system', content: buildSystemPrompt(targetLang, sourceLang) }];
-    let finalText = (text || '').trim();
-    if (attachedFileText) finalText += "\n\nFile Content:\n" + attachedFileText;
-
-    if (attachedImageBase64) {
-      finalText = (finalText || "ترجم أو صف محتوى هذه الصورة بدقة.") +
-        "\n[ملاحظة: تم إرفاق صورة من المستخدم، أجب بناءً على النص المرفق واللغة المطلوبة.]";
+      appendMessage(myName, text ? `${text} ← (${translatedForPeer})` : "", true, mediaUrl, mediaName);
+      sendWs({
+        type: "chat_msg",
+        to_contact: activeFriendContact,
+        from_name: myName,
+        from_contact: myContact,
+        text,
+        lang: myLangEl.value,
+        media_url: mediaUrl,
+        media_name: mediaName,
+      });
     }
 
-    if (!finalText) {
-      addMsg('⚠️ لا يوجد نص لإرساله.', 'bot');
-      return;
-    }
+    document.getElementById("sendChatBtn").onclick = async () => {
+      const inp = document.getElementById("chatTextInput");
+      const val = inp.value.trim();
+      inp.value = "";
+      await sendTextChat(val);
+    };
 
-    messages.push({ role: 'user', content: finalText });
-
-    const res = await fetchWithTimeout(
-      SERVER_URL,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages,
-          is_vision: false,
-          is_translation: isTranslatorMode,
-          session_id: SESSION_ID
-        })
-      },
-      REQUEST_TIMEOUT_MS
-    );
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
-
-    let replyText = (data.reply || '').trim();
-    if (!replyText) throw new Error('رد فارغ من الخادم');
-
-    addMsg(replyText, isTranslatorMode ? (speaker === 'A' ? 'user-b' : 'user-a') : 'user-b', targetLang || 'AUTO');
-    resetStatus();
-    speak(replyText, targetLang || langA.value);
-
-    attachedImageBase64 = null;
-    attachedFileText = null;
-    imagePreviewContainer.style.display = 'none';
-  } catch (e) {
-    addMsg('Error: ' + (e.message || e), 'bot');
-    setStatus('خطأ في الاتصال');
-  } finally {
-    setBusy(false);
-  }
-}
-
-// ==========================================
-// Uploads & Media (Images, Files, Videos)
-// ==========================================
-uploadBtn.addEventListener('click', () => { videoAvatarUpload.value = ''; videoAvatarUpload.click(); });
-videoAvatarUpload.addEventListener('change', (e) => {
-  const file = e.target.files[0]; if (!file) return;
-  if (currentAvatarObjectUrl) URL.revokeObjectURL(currentAvatarObjectUrl);
-  currentAvatarObjectUrl = URL.createObjectURL(file);
-  avatarLogo.style.display = 'none'; avatarVideo.style.display = 'block'; avatarVideo.src = currentAvatarObjectUrl;
-  if (isBotTalking) avatarVideo.play().catch(()=>{});
-  removeAvatarBtn.style.display = 'flex';
-});
-removeAvatarBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  avatarVideo.pause();
-  avatarVideo.removeAttribute('src');
-  avatarVideo.load();
-  avatarVideo.style.display = 'none';
-  avatarLogo.style.display = 'block';
-  removeAvatarBtn.style.display = 'none';
-  if (currentAvatarObjectUrl) { URL.revokeObjectURL(currentAvatarObjectUrl); currentAvatarObjectUrl = null; }
-});
-mediaBtn.addEventListener('click', (e) => { e.stopPropagation(); musicMenu.style.display = 'none'; if (actionMenu.style.display === 'flex') actionMenu.style.display = 'none'; else { const rect = mediaBtn.getBoundingClientRect(); actionMenu.style.display = 'flex'; actionMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; actionMenu.style.left = Math.max(10, rect.left - 50) + 'px'; } });
-musicBtn.addEventListener('click', (e) => { e.stopPropagation(); actionMenu.style.display = 'none'; if (musicMenu.style.display === 'block') musicMenu.style.display = 'none'; else { const rect = musicBtn.getBoundingClientRect(); musicMenu.style.display = 'block'; musicMenu.style.bottom = (window.innerHeight - rect.top + 10) + 'px'; musicMenu.style.left = Math.max(10, rect.left - 80) + 'px'; } });
-document.addEventListener('click', (e) => { if (!actionMenu.contains(e.target) && e.target !== mediaBtn) actionMenu.style.display = 'none'; if (!musicMenu.contains(e.target) && e.target !== musicBtn) musicMenu.style.display = 'none'; });
-menuCamera.addEventListener('click', () => { actionMenu.style.display = 'none'; cameraUpload.value = ''; cameraUpload.click(); });
-menuGallery.addEventListener('click', () => { actionMenu.style.display = 'none'; galleryUpload.value = ''; galleryUpload.click(); });
-menuVideo.addEventListener('click', () => { actionMenu.style.display = 'none'; videoUpload.value = ''; videoUpload.click(); });
-
-videoUpload.addEventListener('change', async (e) => {
-  const file = e.target.files[0]; if (!file) return;
-  const blobUrl = URL.createObjectURL(file);
-
-  if (appMode === 'remote') {
-    addMsg('', 'user-a', myLang, null, { name: file.name, url: blobUrl });
-    if (file.size <= 3 * 1024 * 1024 && ws && ws.readyState === WebSocket.OPEN) {
+    document.getElementById("mediaFileInput").onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
       const reader = new FileReader();
-      reader.onload = ev => {
-        ws.send(JSON.stringify({
-          type: 'chat_media',
-          media_type: 'video',
-          file_name: file.name,
-          friend_key: activeFriendKey,
-          data: ev.target.result
-        }));
+      reader.onload = async () => {
+        await sendTextChat(`ملف: ${file.name}`, reader.result, file.name);
       };
       reader.readAsDataURL(file);
-    } else if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'message',
-        text: `🎬 أرسل فيديو: ${file.name}`,
-        friend_key: activeFriendKey,
-        translate: false
-      }));
-    }
-    e.target.value = '';
-    return;
-  }
+      e.target.value = "";
+    };
 
-  if (file.size > 25 * 1024 * 1024) { e.target.value = ''; return alert('حجم الملف كبير جداً!'); }
-  const targetLang = langB.value;
-  addMsg(`🎬 جاري تحليل وترجمة: ${file.name}`, 'user-a', 'AUTO', null, { name: file.name, url: blobUrl });
-  setStatus('⏳ جاري استخراج النص وترجمته...'); setBusy(true);
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('target_lang', targetLang);
-  formData.append('language', langA.value);
-  formData.append('duration_ms', '10000');
-  try {
-    const res = await fetchWithTimeout(TRANSCRIBE_URL, { method: 'POST', body: formData }, REQUEST_TIMEOUT_MS);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
-    if (data.original) addMsg(data.original, 'user-b', langA.value);
-    if (data.translated && data.translated !== data.original) {
-      addMsg(data.translated, 'bot', targetLang);
-      if (isTranslatorMode) speak(data.translated, targetLang);
-    }
-    setStatus('✅ تمت الترجمة بنجاح!');
-  } catch (err) {
-    addMsg(`⚠️ فشل استخراج الفيديو: ${err.message || err}`, 'bot');
-    setStatus('Error');
-  } finally {
-    setBusy(false);
-    e.target.value = '';
-  }
-});
-
-async function handleGalleryOrFile(e) {
-  const file = e.target.files[0]; if (!file) return;
-  if (file.type && file.type.startsWith('image/')) {
-    isCompressing = true; sendBtn.disabled = true; setStatus('Compressing...');
-    const reader = new FileReader();
-    reader.onload = async ev => {
-      const compressed = await compressImage(ev.target.result);
-      if (appMode === 'remote') {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'chat_media', media_type: 'image', friend_key: activeFriendKey, data: compressed }));
-          addMsg('', 'user-a', myLang, compressed);
+    document.getElementById("micRemoteBtn").onclick = () => {
+      startMicRecording(async (blob) => {
+        try {
+          const { transcript } = await processAudioBlob(blob, myLangEl.value, peerLangEl.value);
+          if (transcript) {
+            await sendTextChat(transcript);
+            setStatus("✅ تم إرسال الصوت المترجم.");
+          }
+        } catch (err) {
+          setStatus(`❌ خطأ: ${err.message}`);
         }
-        isCompressing = false; sendBtn.disabled = isSending; setStatus('');
-      } else {
-        attachedFileText = null; attachedImageBase64 = compressed;
-        imagePreview.src = attachedImageBase64; imagePreviewContainer.style.display = 'flex';
-        isCompressing = false; sendBtn.disabled = isSending; setStatus('Image attached.');
+      });
+    };
+
+    // زر طلب الاتصال وإشعار القبول أو الرفض
+    document.getElementById("requestCallBtn").onclick = () => {
+      const myName = document.getElementById("myName").value.trim() || "صديقك";
+      const myContact = document.getElementById("myContact").value.trim().toLowerCase();
+      if (sendWs({
+        type: "call_request",
+        to_contact: activeFriendContact,
+        from_name: myName,
+        from_contact: myContact,
+      })) {
+        setStatus("📞 تم إرسال طلب الاتصال... بانتظار قبول أو رفض الصديق.");
       }
     };
-    reader.readAsDataURL(file);
-  } else {
-    const blobUrl = URL.createObjectURL(file);
-    addMsg('', 'user-a', myLang, null, { name: file.name, url: blobUrl });
-    try {
-      const snippet = await file.text();
-      if (appMode === 'local') {
-        attachedFileText = snippet.slice(0, 6000);
-        setStatus(`📎 File attached: ${file.name}`);
-      } else if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-          type: 'message',
-          text: `📎 ملف مرفق (${file.name}):\n${snippet.slice(0, 2000)}`,
-          friend_key: activeFriendKey,
-          translate: !!isTranslatorMode
-        }));
-      }
-    } catch (err) {}
-  }
-  e.target.value = '';
-}
-galleryUpload.addEventListener('change', handleGalleryOrFile);
-cameraUpload.addEventListener('change', handleGalleryOrFile);
-cancelImageBtn.addEventListener('click', (e) => { e.stopPropagation(); attachedImageBase64 = null; attachedFileText = null; imagePreviewContainer.style.display = 'none'; setStatus('Attachment removed.'); });
-audioUpload.addEventListener('change', (e) => {
-  const files = e.target.files;
-  for (let i = 0; i < files.length; i++) playlist.push({ name: files[i].name, url: URL.createObjectURL(files[i]) });
-  renderPlaylist(); e.target.value = '';
-});
-function renderPlaylist() {
-  musicList.innerHTML = '';
-  const stopBtn = document.createElement('div'); stopBtn.className = 'music-item stop-btn'; stopBtn.textContent = '🛑 Stop'; stopBtn.onclick = stopMusic; musicList.appendChild(stopBtn);
-  const pauseBtn = document.createElement('div'); pauseBtn.className = 'music-item pause-btn'; pauseBtn.textContent = bgAudio.paused ? '▶️ Play' : '⏸️ Pause';
-  pauseBtn.onclick = (e) => { e.stopPropagation(); if (bgAudio.src) { if (bgAudio.paused) bgAudio.play(); else bgAudio.pause(); renderPlaylist(); } }; musicList.appendChild(pauseBtn);
-  const addBtn = document.createElement('div'); addBtn.className = 'music-item add-more'; addBtn.textContent = '➕ Add'; addBtn.onclick = () => { audioUpload.value = ''; audioUpload.click(); }; musicList.appendChild(addBtn);
-  playlist.forEach((song, index) => {
-    const div = document.createElement('div'); div.className = 'music-item';
-    const name = document.createElement('span'); name.className = 'song-name'; name.textContent = song.name;
-    const del = document.createElement('span'); del.className = 'delete-song'; del.textContent = '✕';
-    del.onclick = (e) => { e.stopPropagation(); if (currentSongIndex === index) stopMusic(); playlist.splice(index, 1); if(currentSongIndex > index) currentSongIndex--; renderPlaylist(); };
-    div.appendChild(name); div.appendChild(del);
-    if (index === currentSongIndex && !bgAudio.paused) div.classList.add('active');
-    div.onclick = () => { if (currentSongIndex === index && !bgAudio.paused) { bgAudio.pause(); renderPlaylist(); } else { currentSongIndex = index; bgAudio.src = playlist[index].url; bgAudio.play(); renderPlaylist(); } };
-    musicList.appendChild(div);
-  });
-}
-function stopMusic() { bgAudio.pause(); bgAudio.currentTime = 0; currentSongIndex = -1; renderPlaylist(); }
-bgAudio.addEventListener('ended', () => { if(playlist.length > 0) { currentSongIndex = (currentSongIndex + 1) % playlist.length; bgAudio.src = playlist[currentSongIndex].url; bgAudio.play(); renderPlaylist(); } });
-bgAudio.addEventListener('play', renderPlaylist); bgAudio.addEventListener('pause', renderPlaylist);
-renderPlaylist();
 
-// ==========================================
-// Core Functions (TTS & WebSocket)
-// ==========================================
-async function speak(text, lang) {
-  if (!text) return;
-  stopAudio();
-  const cleaned = cleanTextForTTS(text);
-  if (!cleaned) return;
-  const myId = ++currentSpeechId;
-  isBotTalking = true; setAvatarState(true); setStopBtnVisible(true);
-  try {
-    const voice = voiceSelect ? voiceSelect.value : 'woman';
-    const res = await fetch(TTS_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: cleaned.slice(0, 4000), lang: lang || 'ar', voice, session_id: SESSION_ID })
-    });
-    if (!res.ok) throw new Error('tts ' + res.status);
-    if (myId !== currentSpeechId) return;
-    const blob = await res.blob(); const url = URL.createObjectURL(blob);
-    currentAudio = new Audio(url);
-    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
-    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
-    await currentAudio.play().catch(() => {});
-    return;
-  } catch (e) {}
-  if (myId !== currentSpeechId) return;
-  if ('speechSynthesis' in window) {
-    try {
-      const utt = new SpeechSynthesisUtterance(cleaned);
-      utt.lang = localeFor(lang || 'ar');
-      utt.onend = () => { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
-      utt.onerror = () => { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); };
-      speechSynthesis.speak(utt);
-    } catch (e) { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); }
-  } else { isBotTalking = false; setAvatarState(false); setStopBtnVisible(false); }
-}
-function stopAudio() {
-  currentSpeechId++;
-  if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
-  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
-  isBotTalking = false; setAvatarState(false); setStopBtnVisible(false);
-}
-function setAvatarState(talking) {
-  try {
-    if (avatarVideo && avatarVideo.style.display === 'block' && avatarVideo.src) {
-      if (talking) avatarVideo.play().catch(() => {});
-      else { avatarVideo.pause(); try { avatarVideo.currentTime = 0; } catch (e) {} }
-    }
-  } catch (e) {}
-}
-function startPing() {
-  stopPing();
-  pingInterval = setInterval(() => {
-    if (ws && ws.readyState === WebSocket.OPEN) { try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {} }
-  }, 20000);
-}
-function stopPing() { if (pingInterval) { clearInterval(pingInterval); pingInterval = null; } }
-function connectWS(roomCode) {
-  try { if (ws) ws.close(); } catch (e) {}
-  ws = new WebSocket(WS_BASE + '/ws/' + String(roomCode).toUpperCase());
-  ws.onopen = () => {
-    try { ws.send(JSON.stringify({ type: 'join', name: myName, lang: myLang, contact: myContact })); } catch (e) {}
-    startPing();
-  };
-  ws.onmessage = (evt) => { try { handleWSMessage(JSON.parse(evt.data)); } catch (e) { console.warn('ws parse', e); } };
-  ws.onerror = () => setStatus('⚠️ خطأ في الاتصال');
-  ws.onclose = () => {
-    stopPing();
-    if (shouldReconnect && hasJoinedOnce && currentRoomCode) {
-      if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
-      wsReconnectTimer = setTimeout(() => { if (shouldReconnect && currentRoomCode) connectWS(currentRoomCode); }, 3000);
-    }
-  };
-}
-function sendRemoteMessage(text) {
-  if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
-  try {
-    ws.send(JSON.stringify({
-      type: 'message',
-      text,
-      friend_key: activeFriendKey,
-      translate: !!isTranslatorMode
-    }));
-  } catch (e) {}
-}
-async function handleWSMessage(msg) {
-  if (!msg || !msg.type) return;
-  const type = msg.type;
-  if (type === 'pong') return;
-  if (type === 'error') { addMsg('⚠️ ' + (msg.message || 'خطأ'), 'bot'); return; }
-  if (type === 'joined') {
-    hasJoinedOnce = true;
-    if (msg.client_id) myClientId = msg.client_id;
-    const n = (msg.users || []).length;
-    if (onlineCount) onlineCount.textContent = n + '/50';
-    setStatus('✅ متصل');
-    if (msg.history && msg.history.length && activeFriendKey === 'ALL') {
-      addMsg('📜 سجل سابق:', 'bot');
-      msg.history.forEach(h => {
-        addMsg((h.from || '?') + ': ' + (h.original || ''), 'user-b', h.from_lang || 'en');
-        if (h.translated && h.translated !== h.original) addMsg('↳ ' + h.translated, 'bot', myLang);
+    document.getElementById("acceptCallBtn").onclick = async () => {
+      stopRingingLoop();
+      document.getElementById("incomingCallModal").classList.add("hidden");
+      sendWs({
+        type: "call_response",
+        to_contact: pendingCallerContact,
+        accepted: true,
       });
-    }
-    if (appMode === 'remote' && myIsCaller && !_rtcInitiated && n > 1) {
-      _rtcInitiated = true; setTimeout(() => startVideoCall(true), 300);
-    }
-    return;
-  }
-  if (type === 'user_joined') {
-    playRingtone(currentRingtoneStyle);
-    addMsg('👋 ' + (msg.name || 'مستخدم') + ' انضم', 'bot');
-    if (appMode === 'remote' && myIsCaller && !_rtcInitiated) {
-      _rtcInitiated = true; setTimeout(() => startVideoCall(true), 300);
-    }
-    return;
-  }
-  if (type === 'user_left') { addMsg('👋 ' + (msg.name || 'مستخدم') + ' غادر', 'bot'); return; }
-  if (type === 'friend_request') {
-    incomingRequests.push(msg);
-    renderFriendRequests();
-    return;
-  }
-  if (type === 'friend_response') {
-    playRingtone(currentRingtoneStyle);
-    if (msg.accepted) {
-      const key = (msg.from_contact || msg.from_name || msg.from_id).toLowerCase();
-      if (!friendsList.some(f => (f.key || '').toLowerCase() === key)) {
-        friendsList.push({ key, name: msg.from_name || 'صديق', contact: msg.from_contact || '', lang: msg.from_lang || 'en' });
-        saveFriends();
-        renderFriendsStrip();
-      }
-      addMsg(`✅ قبل ${msg.from_name} طلب الصداقة`, 'bot');
-    } else {
-      addMsg(`❌ رفض ${msg.from_name} طلب الصداقة`, 'bot');
-    }
-    return;
-  }
-  if (type === 'translated') {
-    if (msg.is_mine) return;
-    playRingtone(currentRingtoneStyle);
-    const targetKey = (msg.friend_key && msg.friend_key !== 'ALL') ? msg.friend_key : 'ALL';
-    if (!friendThreads[targetKey]) friendThreads[targetKey] = [];
-    friendThreads[targetKey].push({
-      text: (msg.from_name || 'صديق') + ': ' + (msg.original || ''),
-      className: 'user-b',
-      lang: msg.from_lang || 'en'
-    });
-    if (msg.translated && msg.translated !== msg.original) {
-      friendThreads[targetKey].push({
-        text: '↳ ' + msg.translated,
-        className: 'bot',
-        lang: msg.target_lang || myLang
+      await initWebRTC(false);
+    };
+
+    document.getElementById("rejectCallBtn").onclick = () => {
+      stopRingingLoop();
+      document.getElementById("incomingCallModal").classList.add("hidden");
+      sendWs({
+        type: "call_response",
+        to_contact: pendingCallerContact,
+        accepted: false,
       });
-    }
-    if (activeFriendKey === targetKey || targetKey === 'ALL') {
-      addMsg((msg.from_name || 'صديق') + ': ' + (msg.original || ''), 'user-b', msg.from_lang || 'en', null, null, false);
-      if (msg.translated && msg.translated !== msg.original) {
-        addMsg('↳ ' + msg.translated, 'bot', msg.target_lang || myLang, null, null, false);
-        if (!msg.no_tts && isTranslatorMode) speak(msg.translated, msg.target_lang || myLang);
+      setStatus("❌ تم رفض طلب الاتصال.");
+    };
+
+    async function initWebRTC(isCaller) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        document.getElementById("localVideo").srcObject = localStream;
+        document.getElementById("videoArea").classList.remove("hidden");
+        document.getElementById("hangupCallBtn").classList.remove("hidden");
+
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+        });
+
+        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+        pc.ontrack = (event) => {
+          document.getElementById("remoteVideo").srcObject = event.streams[0];
+        };
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            sendWs({ type: "webrtc_ice", candidate: event.candidate });
+          }
+        };
+
+        if (isCaller) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sendWs({ type: "webrtc_offer", offer });
+        }
+        setStatus("🎙️ المكالمة جارية الآن.");
+      } catch (err) {
+        setStatus(`❌ تعذر بدء المكالمة (تحقق من الكاميرا/الميكروفون): ${err.message}`);
       }
     }
-    return;
-  }
-  if (type === 'chat_media') {
-    playRingtone(currentRingtoneStyle);
-    const fileMeta = msg.file_name ? { name: msg.file_name, url: msg.data } : null;
-    const imgData = msg.media_type === 'image' ? msg.data : null;
-    addMsg((msg.from_name || 'صديق') + ' 📎:', 'user-b', msg.from_lang || 'en', imgData, fileMeta);
-    return;
-  }
-  if (type === 'rtc-offer') { await handleRtcOffer(msg.offer); return; }
-  if (type === 'rtc-answer') { await handleRtcAnswer(msg.answer); return; }
-  if (type === 'rtc-ice') { await handleRtcIce(msg.candidate); return; }
-}
-async function handleRtcOffer(offer) {
-  try {
-    if (!pc) await startVideoCall(false);
-    await pc.setRemoteDescription(offer);
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'rtc-answer', answer }));
-    for (const c of iceCandidatesQueue) { try { await pc.addIceCandidate(c); } catch (e) {} }
-    iceCandidatesQueue = [];
-  } catch (e) { console.warn('rtc offer', e); }
-}
-async function handleRtcAnswer(answer) {
-  try {
-    if (!pc || pc.signalingState !== 'have-local-offer') return;
-    await pc.setRemoteDescription(answer);
-    for (const c of iceCandidatesQueue) { try { await pc.addIceCandidate(c); } catch (e) {} }
-    iceCandidatesQueue = [];
-  } catch (e) { console.warn('rtc answer', e); }
-}
-async function handleRtcIce(candidate) {
-  if (!candidate) return;
-  if (!pc || !pc.remoteDescription) { iceCandidatesQueue.push(candidate); return; }
-  try { await pc.addIceCandidate(candidate); } catch (e) {}
-}
-async function connectRemote(roomCode, participantName, lang, contact, isCaller) {
-  myName = participantName; myLang = lang; myContact = contact || '';
-  currentRoomCode = String(roomCode).toUpperCase();
-  myIsCaller = !!isCaller; hasJoinedOnce = false; shouldReconnect = true;
-  _rtcInitiated = false; iceCandidatesQueue = [];
-  isTranslatorMode = $('remoteTransCheck') ? $('remoteTransCheck').checked : true;
-  roomCodeLabel.textContent = currentRoomCode;
-  setModeUI('remote');
-  setStatus('⏳ جاري الاتصال بالغرفة...');
-  connectWS(currentRoomCode);
-}
-$('createRoomBtn').addEventListener('click', async () => {
-  const name = ($('playerName').value || (currentUser && (currentUser.displayName || (currentUser.email || 'user').split('@')[0])) || 'User').trim();
-  const lang = $('playerLang').value || 'ar';
-  const contact = ($('playerContact') ? $('playerContact').value : '').trim();
-  if (!name) return alert('أدخل اسمك');
-  try {
-    setStatus('⏳ جاري إنشاء الغرفة...');
-    const res = await fetch(ROOM_CREATE_URL, { method: 'POST' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if (!data.code) throw new Error('no code');
-    $('remoteJoinOverlay').style.display = 'none';
-    await connectRemote(data.code, name, lang, contact, true);
-  } catch (e) { alert('فشل إنشاء الغرفة: ' + e.message); }
-});
-$('joinRoomBtn').addEventListener('click', async () => {
-  const name = ($('playerName').value || (currentUser && (currentUser.displayName || (currentUser.email || 'user').split('@')[0])) || 'User').trim();
-  const lang = $('playerLang').value || 'ar';
-  const contact = ($('playerContact') ? $('playerContact').value : '').trim();
-  const code = ($('joinCodeInput').value || '').trim().toUpperCase();
-  if (!name) return alert('أدخل اسمك');
-  if (!code) return alert('أدخل كود الغرفة');
-  $('remoteJoinOverlay').style.display = 'none';
-  await connectRemote(code, name, lang, contact, false);
-});
-remoteMicBtn.addEventListener('click', () => {
-  if (isTranslatorMode) { if (isManualTranslating) stopManualTranslation(); else startManualTranslation(); }
-  else {
-    isWebRtcMicOn = !isWebRtcMicOn;
-    if (appMode === 'remote' && localStream) localStream.getAudioTracks().forEach(t => t.enabled = isWebRtcMicOn);
-    updateTranslatorUI(); resetStatus();
-  }
-});
-floatingMicBtn.addEventListener('click', () => {
-  if (isTranslatorMode) { if (isManualTranslating) stopManualTranslation(); else startManualTranslation(); }
-  else {
-    isWebRtcMicOn = !isWebRtcMicOn;
-    if (appMode === 'remote' && localStream) localStream.getAudioTracks().forEach(t => t.enabled = isWebRtcMicOn);
-    updateTranslatorUI(); resetStatus();
-  }
-});
-</script>
+
+    function closeCall(notifyPeer = true) {
+      if (notifyPeer) sendWs({ type: "call_hangup" });
+      if (pc) { pc.close(); pc = null; }
+      if (localStream) {
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+      }
+      document.getElementById("videoArea").classList.add("hidden");
+      document.getElementById("hangupCallBtn").classList.add("hidden");
+      document.getElementById("incomingCallModal").classList.add("hidden");
+    }
+
+    document.getElementById("hangupCallBtn").onclick = () => closeCall(true);
+
+    renderFriends();
+  </script>
 </body>
 </html>
