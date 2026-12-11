@@ -236,12 +236,13 @@
 
             connectWebSocket();
         }
-
-        function connectWebSocket() {
-            if (ws) ws.close();
-            const chatId = getChatId(currentUser.contact, currentChatFriend.contact);
-            const wsUrl = `ws://localhost:8000/ws/${chatId}`;
-            ws = new WebSocket(wsUrl);
+function connectWebSocket() {
+    if (ws) ws.close();
+    const chatId = getChatId(currentUser.contact, currentChatFriend.contact);
+    const wsUrl = `${WS_BASE}/ws/${chatId}`;   // ← كان ws://localhost:8000/ws/...
+    ws = new WebSocket(wsUrl);
+    // ... بقية الكود كما هو
+}
 
             ws.onopen = () => {
                 ws.send(JSON.stringify({ type: "auth", contact: currentUser.contact }));
