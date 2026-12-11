@@ -1,7 +1,7 @@
 fastapi
 uvicorn[standard]
 openai
-httpx
+httpx 
 python-multipart
 edge-tts>=6.1.9
 python-jose[cryptography] # لإدارة جلسات آمنة مستقبلاً
