@@ -1,489 +1,690 @@
 import os
+import json
+import uuid
 import time
 import asyncio
-import secrets
 import logging
 import tempfile
-import hashlib
-from contextlib import asynccontextmanager
-from typing import List, Optional, Dict, Tuple
+import subprocess
+from typing import List, Optional, Dict, Any
 
-import edge_tts
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
 from pydantic import BaseModel
-from openai import AsyncOpenAI
-from livekit import api
+import httpx
+import edge_tts
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("chat-core")
 
-LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cloud")
-LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
-LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
+app = FastAPI(title="Chat-Core API")
 
-GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
-GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
-GROQ_FAST_MODEL = "openai/gpt-oss-20b"
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
+# ==========================================
+# Keys & Models Configuration
+# ==========================================
+def _parse_keys_env(var_name: str) -> List[str]:
+    raw = os.getenv(var_name, "") or ""
+    parts = [k.strip() for k in raw.replace("\n", ",").split(",")]
+    return [k for k in parts if k]
 
-class RoomManager:
-    def __init__(self):
-        self.rooms = {}
-        self.lock = asyncio.Lock()
+GROQ_API_KEYS: List[str] = _parse_keys_env("GROQ_API_KEYS")
+OPENROUTER_API_KEYS: List[str] = _parse_keys_env("OPENROUTER_API_KEYS")
+OXEN_API_KEY: str = (os.getenv("OXEN_API_KEY", "") or "").strip()
 
-    def _new_code(self):
-        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return "".join(secrets.choice(alphabet) for _ in range(6))
+_groq_key_idx = 0
+_or_key_idx = 0
 
-    async def create_room(self):
-        async with self.lock:
-            code = self._new_code()
-            while code in self.rooms:
-                code = self._new_code()
-            self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
-            return code
+def next_groq_key() -> Optional[str]:
+    global _groq_key_idx
+    if not GROQ_API_KEYS:
+        return None
+    k = GROQ_API_KEYS[_groq_key_idx % len(GROQ_API_KEYS)]
+    _groq_key_idx += 1
+    return k
 
-    async def join(self, code, ws, name, lang):
-        async with self.lock:
-            if code not in self.rooms:
-                self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
-            if len(self.rooms[code]["users"]) >= 50:
-                return False
-            self.rooms[code]["users"][ws] = {"name": name, "lang": lang}
-            return True
+def next_or_key() -> Optional[str]:
+    global _or_key_idx
+    if not OPENROUTER_API_KEYS:
+        return None
+    k = OPENROUTER_API_KEYS[_or_key_idx % len(OPENROUTER_API_KEYS)]
+    _or_key_idx += 1
+    return k
 
-    async def update_user_lang(self, code, ws, new_lang):
-        async with self.lock:
-            if code in self.rooms and ws in self.rooms[code]["users"]:
-                self.rooms[code]["users"][ws]["lang"] = new_lang
+GROQ_TEXT_MODELS = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+]
 
-    async def leave(self, code, ws):
-        async with self.lock:
-            if code in self.rooms and ws in self.rooms[code]["users"]:
-                del self.rooms[code]["users"][ws]
-                if not self.rooms[code]["users"]:
-                    del self.rooms[code]
+GROQ_WHISPER_MODELS = [
+    "whisper-large-v3-turbo",
+    "whisper-large-v3",
+]
 
-    async def get_ws_users(self, code):
-        async with self.lock:
-            if code not in self.rooms:
-                return {}
-            return dict(self.rooms[code]["users"])
+OPENROUTER_MODELS = [
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "meta-llama/llama-3.1-8b-instruct:free",
+]
 
-    async def get_users_list(self, code):
-        async with self.lock:
-            if code not in self.rooms:
-                return []
-            return [{"name": u["name"], "lang": u["lang"]} for u in self.rooms[code]["users"].values()]
+# ==========================================
+# Message Normalization Helper
+# ==========================================
+def normalize_chat_messages(messages: list) -> list:
+    normalized = []
+    for msg in messages or []:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "user")
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            parts = []
+            for item in content:
+                if isinstance(item, dict):
+                    if item.get("text"):
+                        parts.append(str(item["text"]))
+                    elif item.get("type") == "image_url":
+                        parts.append("[صورة مرفقة]")
+                elif item is not None:
+                    parts.append(str(item))
+            text_content = "\n".join(p for p in parts if p).strip() or "[محتوى وسائط]"
+        elif content is None:
+            text_content = ""
+        else:
+            text_content = str(content)
+        normalized.append({"role": role, "content": text_content})
+    return normalized
 
-    async def get_history(self, code):
-        async with self.lock:
-            if code not in self.rooms:
-                return []
-            return list(self.rooms[code]["history"])
-
-    async def add_history(self, code, entry):
-        async with self.lock:
-            if code in self.rooms:
-                self.rooms[code]["history"].append(entry)
-                self.rooms[code]["history"] = self.rooms[code]["history"][-20:]
-
-    async def broadcast(self, code, message, exclude=None):
-        users = await self.get_ws_users(code)
-        for ws in users:
-            if ws == exclude:
-                continue
-            try:
-                await ws.send_json(message)
-            except Exception:
-                pass
-
-
-room_manager = RoomManager()
-
-
-@asynccontextmanager
-async def lifespan(app):
-    if not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
-        logger.error("⚠️ LiveKit keys missing!")
-    if not GROQ_KEYS:
-        logger.error("⚠️ GROQ_API_KEYS empty!")
-    else:
-        logger.info(f"✅ {len(GROQ_KEYS)} Groq key(s) loaded.")
-    yield
-
-
-app = FastAPI(title="Chat-Core API", version="21.3 Ultra", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-_sessions: Dict[str, dict] = {}
-SESSION_MAX_MSGS = 16
-
-
-def append_session(sid, user_text, reply):
-    if not sid:
-        return
-    entry = _sessions.get(sid, {"msgs": []})
-    entry["msgs"].append({"role": "user", "content": (user_text or "")[:1000]})
-    entry["msgs"].append({"role": "assistant", "content": (reply or "")[:2000]})
-    entry["msgs"] = entry["msgs"][-SESSION_MAX_MSGS:]
-    _sessions[sid] = entry
-
-
-def get_session(sid, last_n=6):
-    if not sid:
-        return []
-    entry = _sessions.get(sid)
-    if not entry:
-        return []
-    return entry["msgs"][-last_n:]
-
-
+# ==========================================
+# Request Models
+# ==========================================
 class ChatRequest(BaseModel):
-    messages: List[dict]
-    is_vision: bool = False
-    is_translation: bool = False
+    messages: List[Dict[str, Any]]
+    is_vision: Optional[bool] = False
+    is_translation: Optional[bool] = False
     session_id: Optional[str] = None
-
-
-class MeetingTokenRequest(BaseModel):
-    room_name: str
-    participant_name: str
-
 
 class TTSRequest(BaseModel):
     text: str
-    lang: str = "ar"
-    voice: str = "woman"
+    lang: Optional[str] = "ar"
+    voice: Optional[str] = "woman"
     session_id: Optional[str] = None
 
+# ==========================================
+# LLM Callers (Groq -> OpenRouter Fallback)
+# ==========================================
+async def call_groq_chat(messages: List[Dict[str, Any]], temperature: float = 0.3) -> str:
+    if not GROQ_API_KEYS:
+        raise RuntimeError("No GROQ_API_KEYS configured")
 
-_groq_idx = {"i": 0}
+    clean_msgs = normalize_chat_messages(messages)
+    last_err = None
 
+    for model in GROQ_TEXT_MODELS:
+        for _ in range(len(GROQ_API_KEYS)):
+            key = next_groq_key()
+            if not key:
+                break
+            try:
+                async with httpx.AsyncClient(timeout=45.0) as client:
+                    resp = await client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {key}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "model": model,
+                            "messages": clean_msgs,
+                            "temperature": temperature,
+                        },
+                    )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    content = (
+                        data.get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                    )
+                    if content and str(content).strip():
+                        return str(content).strip()
+                else:
+                    last_err = f"Groq ({model}) HTTP {resp.status_code}: {resp.text[:250]}"
+                    logger.warning(last_err)
+            except Exception as exc:
+                last_err = f"Groq ({model}) error: {exc}"
+                logger.warning(last_err)
 
-def next_groq_key():
-    if not GROQ_KEYS:
-        raise HTTPException(503, detail="لا يوجد مفتاح Groq.")
-    k = GROQ_KEYS[_groq_idx["i"] % len(GROQ_KEYS)]
-    _groq_idx["i"] += 1
-    return k
+    raise RuntimeError(last_err or "Groq chat failed")
 
+async def call_openrouter_chat(messages: List[Dict[str, Any]], temperature: float = 0.3) -> str:
+    if not OPENROUTER_API_KEYS:
+        raise RuntimeError("No OPENROUTER_API_KEYS configured")
 
-def _classify_groq_error(e: Exception) -> Tuple[int, str]:
-    status = getattr(e, "status_code", None)
-    msg = str(e)
-    if status == 401 or "invalid_api_key" in msg:
-        return 401, "مفتاح Groq غير صالح."
-    if status == 429 or "rate_limit" in msg:
-        return 429, "تجاوز حد Groq مؤقتاً."
-    return 502, f"خطأ Groq: {msg[:200]}"
+    clean_msgs = normalize_chat_messages(messages)
+    last_err = None
 
+    for model in OPENROUTER_MODELS:
+        for _ in range(len(OPENROUTER_API_KEYS)):
+            key = next_or_key()
+            if not key:
+                break
+            try:
+                async with httpx.AsyncClient(timeout=45.0) as client:
+                    resp = await client.post(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {key}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "model": model,
+                            "messages": clean_msgs,
+                            "temperature": temperature,
+                        },
+                    )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    content = (
+                        data.get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                    )
+                    if content and str(content).strip():
+                        return str(content).strip()
+                else:
+                    last_err = f"OpenRouter ({model}) HTTP {resp.status_code}: {resp.text[:250]}"
+                    logger.warning(last_err)
+            except Exception as exc:
+                last_err = f"OpenRouter ({model}) error: {exc}"
+                logger.warning(last_err)
 
-async def call_groq(messages, models, temperature=0.7, max_tokens=2000, timeout=45.0):
-    last_err = "no model tried"
-    if not GROQ_KEYS:
-        raise HTTPException(503, detail="No GROQ_KEYS.")
-    for model in models:
-        key = next_groq_key()
-        client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=timeout)
+    raise RuntimeError(last_err or "OpenRouter chat failed")
+
+async def generate_reply(messages: List[Dict[str, Any]], temperature: float = 0.3) -> str:
+    errors = []
+    if GROQ_API_KEYS:
         try:
-            r = await client.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            )
-            return r.choices[0].message.content
+            return await call_groq_chat(messages, temperature=temperature)
         except Exception as e:
-            last_err = str(e)
-            if "rate_limit" in last_err or "429" in last_err:
-                await asyncio.sleep(0.8)
-            continue
-    raise HTTPException(*_classify_groq_error(Exception(last_err)))
+            errors.append(str(e))
+    if OPENROUTER_API_KEYS:
+        try:
+            return await call_openrouter_chat(messages, temperature=temperature)
+        except Exception as e:
+            errors.append(str(e))
+    raise HTTPException(status_code=502, detail=" | ".join(errors) or "All LLM providers failed")
 
+# ==========================================
+# Audio Transcription & Translation Helper
+# ==========================================
+def _convert_media_to_wav(input_path: str, output_path: str) -> bool:
+    try:
+        cmd = [
+            "ffmpeg", "-y", "-i", input_path,
+            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+            output_path
+        ]
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        return proc.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0
+    except Exception as e:
+        logger.warning(f"ffmpeg conversion failed: {e}")
+        return False
 
-async def smart_chat(messages, is_vision, temperature, max_tokens):
-    return await call_groq(messages, GROQ_TEXT_MODELS, temperature, max_tokens)
+async def _transcribe_file_groq(file_path: str, filename: str, language: Optional[str] = None) -> str:
+    if not GROQ_API_KEYS:
+        raise RuntimeError("No GROQ_API_KEYS configured for Whisper")
 
+    last_err = None
+    for model in GROQ_WHISPER_MODELS:
+        for _ in range(len(GROQ_API_KEYS)):
+            key = next_groq_key()
+            if not key:
+                break
+            try:
+                with open(file_path, "rb") as f:
+                    files = {"file": (filename, f, "application/octet-stream")}
+                    data: Dict[str, Any] = {
+                        "model": model,
+                        "response_format": "json",
+                    }
+                    if language and language.strip() and language.lower() != "auto":
+                        data["language"] = language.strip()[:2].lower()
+
+                    async with httpx.AsyncClient(timeout=60.0) as client:
+                        resp = await client.post(
+                            "https://api.groq.com/openai/v1/audio/transcriptions",
+                            headers={"Authorization": f"Bearer {key}"},
+                            files=files,
+                            data=data,
+                        )
+                if resp.status_code == 200:
+                    text = (resp.json().get("text") or "").strip()
+                    return text
+                else:
+                    last_err = f"Whisper ({model}) HTTP {resp.status_code}: {resp.text[:200]}"
+                    logger.warning(last_err)
+            except Exception as exc:
+                last_err = f"Whisper ({model}) error: {exc}"
+                logger.warning(last_err)
+
+    raise RuntimeError(last_err or "Transcription failed")
 
 LANG_NAMES = {
-    "ar": "Arabic", "fr": "French", "en": "English", "de": "German",
-    "tr": "Turkish", "it": "Italian", "zh": "Chinese", "ru": "Russian",
-    "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "no": "Norwegian",
+    "ar": "Arabic",
+    "en": "English",
+    "fr": "French",
+    "de": "German",
+    "tr": "Turkish",
+    "it": "Italian",
+    "zh": "Chinese",
+    "ru": "Russian",
+    "es": "Spanish",
+    "pt": "Portuguese",
+    "nl": "Dutch",
+    "no": "Norwegian",
 }
 
-_trans_cache: Dict[str, Tuple[str, float]] = {}
-CACHE_TTL = 3600
+async def translate_text_if_needed(text: str, source_lang: str, target_lang: str) -> str:
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return ""
+    src = (source_lang or "").strip().lower()[:2]
+    dst = (target_lang or "").strip().lower()[:2]
+    if not dst or src == dst:
+        return clean_text
 
+    src_name = LANG_NAMES.get(src, src or "auto-detected language")
+    dst_name = LANG_NAMES.get(dst, dst)
 
-def _cache_key(text: str, src: str, tgt: str) -> str:
-    return f"{src}:{tgt}:{hashlib.sha1(text.encode('utf-8')).hexdigest()}"
+    msgs = [
+        {
+            "role": "system",
+            "content": (
+                f"You are a fast, exact translator. Translate the user's text from {src_name} "
+                f"into {dst_name}. Return ONLY the translated text without quotes, notes, or explanations."
+            ),
+        },
+        {"role": "user", "content": clean_text},
+    ]
+    return await generate_reply(msgs, temperature=0.2)
 
-
-async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
-    if not text or not text.strip() or src_lang == tgt_lang:
-        return text
-    k = _cache_key(text, src_lang, tgt_lang)
-    item = _trans_cache.get(k)
-    if item and time.time() - item[1] < CACHE_TTL:
-        return item[0]
-    try:
-        result = await call_groq(
-            messages=[
-                {
-                    "role": "system",
-                    "content": f"Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Output ONLY the translation.",
-                },
-                {"role": "user", "content": text},
-            ],
-            models=[GROQ_FAST_MODEL, "openai/gpt-oss-120b"],
-            temperature=0.0,
-            max_tokens=1500,
-            timeout=25.0,
-        )
-        out = (result or "").strip().strip('"').strip("'")
-        if out:
-            _trans_cache[k] = (out, time.time())
-            return out
-        return text
-    except Exception:
-        return text
-
-
-HALLUCINATION_BLACKLIST = [
-    "الموضوعات في الوصف", "اشتركوا في القناة", "Subscribe to", "Amara.org"
-]
-
-
-async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
-    key = next_groq_key()
-    client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=180.0)
-    with open(temp_path, "rb") as af:
-        kwargs = {
-            "model": "whisper-large-v3",
-            "file": af,
-            "temperature": 0.0,
-            "response_format": "verbose_json",
-        }
-        if language and language in LANG_NAMES:
-            kwargs["language"] = language
-        resp = await client.audio.transcriptions.create(**kwargs)
-    return resp.model_dump() if hasattr(resp, "model_dump") else dict(resp)
-
-
-def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
-    text = (result.get("text") or "").strip()
-    if not text or len(text) < 1:
-        return True, "empty"
-    if duration_ms and duration_ms < 350 and len(text) < 2:
-        return True, "too_short"
-    for bad_word in HALLUCINATION_BLACKLIST:
-        if bad_word.lower() in text.lower():
-            return True, "hallucination"
-    no_speech = float(result.get("no_speech_prob") or 0.0)
-    if no_speech > 0.75 and len(text) < 3:
-        return True, "no_speech"
-    return False, "ok"
-
-
-TTS_VOICES = {
-    "ar": {"man": "ar-SA-HamedNeural", "woman": "ar-SA-ZariyahNeural", "girl": "ar-EG-SalmaNeural", "child": "ar-EG-SalmaNeural"},
-    "fr": {"man": "fr-FR-HenriNeural", "woman": "fr-FR-DeniseNeural", "girl": "fr-FR-EloiseNeural", "child": "fr-FR-EloiseNeural"},
-    "en": {"man": "en-US-GuyNeural", "woman": "en-US-JennyNeural", "girl": "en-US-AriaNeural", "child": "en-US-AnaNeural"},
-    "de": {"man": "de-DE-ConradNeural", "woman": "de-DE-KatjaNeural", "girl": "de-DE-AmelieNeural", "child": "de-DE-AmelieNeural"},
-    "tr": {"man": "tr-TR-AhmetNeural", "woman": "tr-TR-EmelNeural", "girl": "tr-TR-EmelNeural", "child": "tr-TR-EmelNeural"},
-    "it": {"man": "it-IT-DiegoNeural", "woman": "it-IT-ElsaNeural", "girl": "it-IT-IsabellaNeural", "child": "it-IT-IsabellaNeural"},
-    "zh": {"man": "zh-CN-YunxiNeural", "woman": "zh-CN-XiaoxiaoNeural", "girl": "zh-CN-XiaoyiNeural", "child": "zh-CN-XiaoyiNeural"},
-    "ru": {"man": "ru-RU-DmitryNeural", "woman": "ru-RU-SvetlanaNeural", "girl": "ru-RU-DariyaNeural", "child": "ru-RU-DariyaNeural"},
-    "es": {"man": "es-ES-AlvaroNeural", "woman": "es-ES-ElviraNeural", "girl": "es-ES-LuciaNeural", "child": "es-ES-LuciaNeural"},
-    "pt": {"man": "pt-PT-DuarteNeural", "woman": "pt-PT-RaquelNeural", "girl": "pt-PT-RaquelNeural", "child": "pt-PT-RaquelNeural"},
-    "nl": {"man": "nl-NL-MaartenNeural", "woman": "nl-NL-ColetteNeural", "girl": "nl-NL-ColetteNeural", "child": "nl-NL-ColetteNeural"},
-    "no": {"man": "nb-NO-FinnNeural", "woman": "nb-NO-PernilleNeural", "girl": "nb-NO-PernilleNeural", "child": "nb-NO-PernilleNeural"},
+# ==========================================
+# Edge TTS Voice Mapping
+# ==========================================
+VOICE_MAP: Dict[str, Dict[str, str]] = {
+    "ar": {
+        "man": "ar-SA-HamedNeural",
+        "woman": "ar-SA-ZariyahNeural",
+        "girl": "ar-EG-SalmaNeural",
+        "child": "ar-EG-SalmaNeural",
+    },
+    "en": {
+        "man": "en-US-GuyNeural",
+        "woman": "en-US-JennyNeural",
+        "girl": "en-US-AnaNeural",
+        "child": "en-US-AnaNeural",
+    },
+    "fr": {
+        "man": "fr-FR-HenriNeural",
+        "woman": "fr-FR-DeniseNeural",
+        "girl": "fr-FR-EloiseNeural",
+        "child": "fr-FR-EloiseNeural",
+    },
+    "de": {
+        "man": "de-DE-ConradNeural",
+        "woman": "de-DE-KatjaNeural",
+        "girl": "de-DE-AmalaNeural",
+        "child": "de-DE-AmalaNeural",
+    },
+    "tr": {
+        "man": "tr-TR-AhmetNeural",
+        "woman": "tr-TR-EmelNeural",
+        "girl": "tr-TR-EmelNeural",
+        "child": "tr-TR-EmelNeural",
+    },
+    "it": {
+        "man": "it-IT-DiegoNeural",
+        "woman": "it-IT-ElsaNeural",
+        "girl": "it-IT-IsabellaNeural",
+        "child": "it-IT-IsabellaNeural",
+    },
+    "zh": {
+        "man": "zh-CN-YunxiNeural",
+        "woman": "zh-CN-XiaoxiaoNeural",
+        "girl": "zh-CN-XiaoyiNeural",
+        "child": "zh-CN-XiaoyiNeural",
+    },
+    "ru": {
+        "man": "ru-RU-DmitryNeural",
+        "woman": "ru-RU-SvetlanaNeural",
+        "girl": "ru-RU-SvetlanaNeural",
+        "child": "ru-RU-SvetlanaNeural",
+    },
+    "es": {
+        "man": "es-ES-AlvaroNeural",
+        "woman": "es-ES-ElviraNeural",
+        "girl": "es-ES-ElviraNeural",
+        "child": "es-ES-ElviraNeural",
+    },
+    "pt": {
+        "man": "pt-PT-DuarteNeural",
+        "woman": "pt-PT-RaquelNeural",
+        "girl": "pt-PT-RaquelNeural",
+        "child": "pt-PT-RaquelNeural",
+    },
+    "nl": {
+        "man": "nl-NL-MaartenNeural",
+        "woman": "nl-NL-ColetteNeural",
+        "girl": "nl-NL-FennaNeural",
+        "child": "nl-NL-FennaNeural",
+    },
+    "no": {
+        "man": "nb-NO-FinnNeural",
+        "woman": "nb-NO-PernilleNeural",
+        "girl": "nb-NO-PernilleNeural",
+        "child": "nb-NO-PernilleNeural",
+    },
 }
 
+def pick_edge_voice(lang: Optional[str], gender: Optional[str]) -> str:
+    l = (lang or "ar").strip().lower()[:2]
+    g = (gender or "woman").strip().lower()
+    if g not in ("man", "woman", "girl", "child"):
+        g = "woman"
+    lang_voices = VOICE_MAP.get(l, VOICE_MAP["en"])
+    return lang_voices.get(g, lang_voices["woman"])
 
-def _pick_voice(lang: str, voice: str) -> Tuple[str, str, str]:
-    table = TTS_VOICES.get((lang or "ar").lower()) or TTS_VOICES["en"]
-    name = table.get((voice or "woman").lower()) or table["woman"]
-    return name, "+0%", "+0Hz"
+# ==========================================
+# Rooms & WebSocket State (Remote Mode)
+# ==========================================
+class RoomManager:
+    def __init__(self):
+        self.rooms: Dict[str, Dict[str, Any]] = {}
 
+    def create_room(self) -> str:
+        for _ in range(10):
+            code = uuid.uuid4().hex[:6].upper()
+            if code not in self.rooms:
+                self.rooms[code] = {
+                    "clients": {},
+                    "history": [],
+                    "created_at": time.time(),
+                }
+                return code
+        code = uuid.uuid4().hex[:6].upper()
+        self.rooms[code] = {"clients": {}, "history": [], "created_at": time.time()}
+        return code
 
-async def synthesize_tts(text: str, lang: str, voice: str) -> bytes:
-    name, rate, pitch = _pick_voice(lang, voice)
-    buf = bytearray()
-    communicate = edge_tts.Communicate(text, name, rate=rate, pitch=pitch)
-    async for chunk in communicate.stream():
-        if chunk.get("type") == "audio":
-            buf.extend(chunk["data"])
-    return bytes(buf)
+    def ensure_room(self, code: str) -> Dict[str, Any]:
+        c = code.upper()
+        if c not in self.rooms:
+            self.rooms[c] = {"clients": {}, "history": [], "created_at": time.time()}
+        return self.rooms[c]
 
+    def cleanup_if_empty(self, code: str):
+        c = code.upper()
+        room = self.rooms.get(c)
+        if room and len(room["clients"]) == 0:
+            del self.rooms[c]
 
+room_manager = RoomManager()
+
+# ==========================================
+# HTTP Endpoints
+# ==========================================
 @app.get("/health")
 async def health():
-    return {"ok": True, "keys": len(GROQ_KEYS)}
-
-
-@app.get("/health/groq")
-async def health_groq():
-    if not GROQ_KEYS:
-        return {"status": "missing"}
-    try:
-        await call_groq([{"role": "user", "content": "ping"}], [GROQ_FAST_MODEL], temperature=0.0, max_tokens=5, timeout=10.0)
-        return {"status": "ok"}
-    except Exception as e:
-        return {"status": "error", "detail": str(e)}
-
+    return {
+        "status": "ok",
+        "groq_keys": len(GROQ_API_KEYS),
+        "openrouter_keys": len(OPENROUTER_API_KEYS),
+        "oxen_key_set": bool(OXEN_API_KEY),
+    }
 
 @app.post("/rooms/create")
-async def create_room_endpoint():
-    return {"code": await room_manager.create_room()}
-
-
-@app.post("/get-token")
-async def get_token_endpoint(req: MeetingTokenRequest):
-    if not LIVEKIT_API_KEY:
-        raise HTTPException(500, detail="LiveKit keys missing")
-    uid = f"{req.participant_name}#{secrets.token_hex(3)}"
-    token = (
-        api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET)
-        .with_identity(uid)
-        .with_name(req.participant_name)
-        .with_grants(api.VideoGrants(room_join=True, room=req.room_name, can_publish=True, can_subscribe=True))
-    )
-    return {"token": token.to_jwt(), "url": LIVEKIT_URL}
-
+async def create_room():
+    code = room_manager.create_room()
+    return {"code": code}
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
     if not req.messages:
-        raise HTTPException(400, detail="messages فارغة")
-    messages = req.messages
-    if req.session_id and not req.is_translation and not req.is_vision:
-        ctx = get_session(req.session_id)
-        if ctx and messages[0].get("role") == "system":
-            messages = [messages[0]] + ctx + messages[1:]
-    reply = await smart_chat(
-        messages,
-        req.is_vision,
-        0.0 if req.is_translation else 0.7,
-        1500 if req.is_translation else 2000,
-    )
-    if req.session_id and not req.is_translation:
-        last_user = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
-        append_session(req.session_id, last_user if isinstance(last_user, str) else "[media]", reply)
+        raise HTTPException(status_code=400, detail="messages cannot be empty")
+    normalized = normalize_chat_messages(req.messages)
+    reply = await generate_reply(normalized, temperature=0.2 if req.is_translation else 0.5)
     return {"reply": reply}
-
 
 @app.post("/tts")
 async def tts_endpoint(req: TTSRequest):
     text = (req.text or "").strip()
     if not text:
-        raise HTTPException(400, detail="text فارغ")
-    try:
-        audio = await synthesize_tts(text[:4000], req.lang, req.voice)
-        return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "public, max-age=3600"})
-    except Exception as e:
-        raise HTTPException(503, detail=f"TTS Error: {e}")
+        raise HTTPException(status_code=400, detail="text is required")
 
+    voice_name = pick_edge_voice(req.lang, req.voice)
+    rate = "+15%" if (req.voice or "").lower() == "child" else "+0%"
+    pitch = "+12Hz" if (req.voice or "").lower() in ("girl", "child") else "+0Hz"
+
+    try:
+        communicate = edge_tts.Communicate(text=text[:4000], voice=voice_name, rate=rate, pitch=pitch)
+        audio_chunks = []
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_chunks.append(chunk["data"])
+        audio_bytes = b"".join(audio_chunks)
+        if not audio_bytes:
+            raise RuntimeError("Empty audio generated")
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception as exc:
+        logger.warning(f"TTS error ({voice_name}): {exc}")
+        raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
 
 @app.post("/transcribe")
 async def transcribe_endpoint(
     file: UploadFile = File(...),
-    target_lang: str = Form("ar"),
-    language: str = Form(""),
-    duration_ms: int = Form(0),
+    target_lang: str = Form("en"),
+    language: str = Form("auto"),
+    duration_ms: str = Form("0"),
 ):
-    contents = await file.read()
-    if len(contents) < 300:
-        return {"original": "", "translated": "", "reason": "too_small"}
-    suffix = os.path.splitext(file.filename or "")[1] or ".webm"
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        temp_path = tmp.name
-        tmp.write(contents)
-    try:
-        result = await _run_whisper_verbose(temp_path, language)
-        reject, reason = _should_reject(result, duration_ms)
-        if reject:
-            return {"original": "", "translated": "", "reason": reason}
-        original = (result.get("text") or "").strip()
-        translated = original
-        if target_lang and target_lang != (language or "ar"):
-            translated = await translate_text(original, language or "ar", target_lang)
-        return {"original": original, "translated": translated, "reason": "ok"}
-    except Exception as e:
-        raise HTTPException(500, detail=f"Transcribe Error: {e}")
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio/video file")
 
+    suffix = os.path.splitext(file.filename or "input.webm")[1] or ".webm"
+    tmp_in = None
+    tmp_wav = None
 
-@app.websocket("/ws/{room_code}")
-async def ws_endpoint(websocket: WebSocket, room_code: str):
-    room_code = room_code.upper().strip()
-    await websocket.accept()
-    joined, my_name, my_lang = False, "User", "ar"
     try:
-        first = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
-        if first.get("type") != "join":
-            await websocket.close()
-            return
-        my_name = (first.get("name") or "User")[:30]
-        my_lang = first.get("lang", "ar")
-        if not await room_manager.join(room_code, websocket, my_name, my_lang):
-            await websocket.send_json({"type": "error", "message": "Room full"})
-            await websocket.close()
-            return
-        joined = True
-        await websocket.send_json({
-            "type": "joined",
-            "users": await room_manager.get_users_list(room_code),
-            "history": await room_manager.get_history(room_code),
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f_in:
+            f_in.write(raw_bytes)
+            tmp_in = f_in.name
+
+        audio_path_to_send = tmp_in
+        send_name = file.filename or f"audio{suffix}"
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as f_wav:
+            tmp_wav = f_wav.name
+
+        if _convert_media_to_wav(tmp_in, tmp_wav):
+            audio_path_to_send = tmp_wav
+            send_name = "audio.wav"
+
+        original_text = await _transcribe_file_groq(
+            audio_path_to_send,
+            send_name,
+            language=language if language and language != "auto" else None,
+        )
+
+        translated_text = original_text
+        if original_text and target_lang:
+            translated_text = await translate_text_if_needed(
+                original_text,
+                source_lang=language,
+                target_lang=target_lang,
+            )
+
+        return JSONResponse({
+            "original": original_text,
+            "translated": translated_text,
         })
-        await room_manager.broadcast(room_code, {"type": "user_joined", "name": my_name}, exclude=websocket)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"Transcribe error: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        for p in (tmp_in, tmp_wav):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+# ==========================================
+# WebSocket Endpoint (Remote Mode)
+# ==========================================
+@app.websocket("/ws/{room_code}")
+async def websocket_endpoint(websocket: WebSocket, room_code: str):
+    await websocket.accept()
+    code = (room_code or "").upper()
+    room = room_manager.ensure_room(code)
+    client_id = uuid.uuid4().hex[:8]
+
+    room["clients"][client_id] = {
+        "ws": websocket,
+        "name": "User",
+        "lang": "ar",
+    }
+
+    async def broadcast(payload: dict, exclude_id: Optional[str] = None):
+        dead = []
+        raw = json.dumps(payload, ensure_ascii=False)
+        for cid, info in list(room["clients"].items()):
+            if exclude_id and cid == exclude_id:
+                continue
+            try:
+                await info["ws"].send_text(raw)
+            except Exception:
+                dead.append(cid)
+        for cid in dead:
+            room["clients"].pop(cid, None)
+
+    try:
         while True:
-            msg = await websocket.receive_json()
-            mtype = msg.get("type")
-            if mtype == "ping":
-                await websocket.send_json({"type": "pong"})
-            elif mtype == "change_lang":
-                my_lang = msg.get("lang", "ar")
-                await room_manager.update_user_lang(room_code, websocket, my_lang)
-            elif mtype in ["rtc-offer", "rtc-answer", "rtc-ice"]:
-                await room_manager.broadcast(room_code, msg, exclude=websocket)
-            elif mtype == "message":
-                text = (msg.get("text") or "").strip()[:4000]
+            raw_msg = await websocket.receive_text()
+            data = json.loads(raw_msg)
+            msg_type = data.get("type")
+
+            if msg_type == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+
+            elif msg_type == "join":
+                name = (data.get("name") or "User").strip()[:30]
+                lang = (data.get("lang") or "ar").strip().lower()
+                room["clients"][client_id]["name"] = name
+                room["clients"][client_id]["lang"] = lang
+
+                users_list = [
+                    {"id": cid, "name": info["name"], "lang": info["lang"]}
+                    for cid, info in room["clients"].items()
+                ]
+                await websocket.send_text(json.dumps({
+                    "type": "joined",
+                    "users": users_list,
+                    "history": room["history"][-20:],
+                }, ensure_ascii=False))
+
+                await broadcast({
+                    "type": "user_joined",
+                    "name": name,
+                    "lang": lang,
+                }, exclude_id=client_id)
+
+            elif msg_type == "change_lang":
+                new_lang = (data.get("lang") or "ar").strip().lower()
+                room["clients"][client_id]["lang"] = new_lang
+
+            elif msg_type == "message":
+                text = (data.get("text") or "").strip()
+                should_translate = bool(data.get("translate", True))
                 if not text:
                     continue
-                ws_users = await room_manager.get_ws_users(room_code)
-                target_langs = set(u["lang"] for u in ws_users.values()) - {my_lang}
-                translations: Dict[str, str] = {my_lang: text}
-                for tgt in target_langs:
-                    translations[tgt] = await translate_text(text, my_lang, tgt)
-                await room_manager.add_history(room_code, {
-                    "from": my_name,
-                    "original": text,
-                    "from_lang": my_lang,
-                    "translations": translations,
-                })
-                for ws, u in ws_users.items():
+
+                sender = room["clients"].get(client_id, {"name": "User", "lang": "ar"})
+                sender_name = sender["name"]
+                sender_lang = sender["lang"]
+
+                for cid, info in list(room["clients"].items()):
+                    if cid == client_id:
+                        continue
+                    target_lang = info["lang"]
+                    out_text = text
+                    if should_translate:
+                        try:
+                            out_text = await translate_text_if_needed(text, sender_lang, target_lang)
+                        except Exception:
+                            out_text = text
+
+                    payload = {
+                        "type": "translated",
+                        "from_name": sender_name,
+                        "from_lang": sender_lang,
+                        "target_lang": target_lang,
+                        "original": text,
+                        "translated": out_text,
+                        "no_tts": not should_translate,
+                        "is_mine": False,
+                    }
                     try:
-                        await ws.send_json({
-                            "type": "translated",
-                            "from_name": my_name,
-                            "from_lang": my_lang,
-                            "original": text,
-                            "translated": translations.get(u["lang"], text),
-                            "target_lang": u["lang"],
-                            "is_mine": (ws == websocket),
-                        })
+                        await info["ws"].send_text(json.dumps(payload, ensure_ascii=False))
                     except Exception:
                         pass
-    except (WebSocketDisconnect, asyncio.TimeoutError):
+
+                room["history"].append({
+                    "from": sender_name,
+                    "from_lang": sender_lang,
+                    "original": text,
+                    "translated": text,
+                })
+                if len(room["history"]) > 100:
+                    room["history"] = room["history"][-100:]
+
+            elif msg_type == "chat_media":
+                sender = room["clients"].get(client_id, {"name": "User", "lang": "ar"})
+                await broadcast({
+                    "type": "chat_media",
+                    "from_name": sender["name"],
+                    "from_lang": sender["lang"],
+                    "media_type": data.get("media_type", "image"),
+                    "data": data.get("data"),
+                }, exclude_id=client_id)
+
+            elif msg_type in ("rtc-offer", "rtc-answer", "rtc-ice"):
+                forward_payload = {"type": msg_type}
+                if "offer" in data:
+                    forward_payload["offer"] = data["offer"]
+                if "answer" in data:
+                    forward_payload["answer"] = data["answer"]
+                if "candidate" in data:
+                    forward_payload["candidate"] = data["candidate"]
+                await broadcast(forward_payload, exclude_id=client_id)
+
+    except WebSocketDisconnect:
         pass
+    except Exception as exc:
+        logger.warning(f"WS error in room {code}: {exc}")
     finally:
-        if joined:
-            await room_manager.leave(room_code, websocket)
-            await room_manager.broadcast(room_code, {"type": "user_left", "name": my_name})
+        left_client = room["clients"].pop(client_id, None)
+        if left_client:
+            await broadcast({
+                "type": "user_left",
+                "name": left_client.get("name", "User"),
+            })
+        room_manager.cleanup_if_empty(code)
