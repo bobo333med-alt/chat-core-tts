@@ -509,7 +509,7 @@ async def transcribe_endpoint(
         audio_path_to_send = tmp_in
         send_name = file.filename or f"audio{suffix}"
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as f_wav:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as f_wav: 
             tmp_wav = f_wav.name
 
         if _convert_media_to_wav(tmp_in, tmp_wav):
