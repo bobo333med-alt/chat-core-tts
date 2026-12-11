@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">  
+<html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -59,13 +59,22 @@
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center; align-items: center; }
         .modal-content { background: #fff; padding: 30px; border-radius: 10px; width: 400px; }
         .modal-content h3 { margin-bottom: 20px; color: #111b21; }
-        .modal-content input { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; }
+        .modal-content input, .modal-content select { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; }
         .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
         .btn-cancel { background: #e9edef; color: #111b21; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; }
         .btn-confirm { background: #00a884; color: #fff; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; }
 
         /* إخفاء عناصر */
         .hidden { display: none !important; }
+
+        /* تحسينات للجوال */
+        @media (max-width: 768px) {
+            .app-container { width: 100%; height: 100vh; }
+            .sidebar { width: 100%; }
+            .chat-area { width: 100%; display: none; }
+            .chat-area.active { display: flex; }
+            .sidebar.hidden-mobile { display: none; }
+        }
     </style>
 </head>
 <body>
@@ -80,6 +89,15 @@
                 <option value="ar">العربية</option>
                 <option value="en">English</option>
                 <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="tr">Türkçe</option>
+                <option value="es">Español</option>
+            </select>
+            <select id="regRingtone">
+                <option value="default">رنّة افتراضية</option>
+                <option value="classic">رنّة كلاسيكية</option>
+                <option value="modern">رنّة عصرية</option>
+                <option value="fun">رنّة مرحة</option>
             </select>
             <button onclick="registerUser()">دخول / تسجيل</button>
         </div>
@@ -88,7 +106,7 @@
     <!-- التطبيق الرئيسي -->
     <div class="app-container hidden" id="appContainer">
         <!-- الشريط الجانبي -->
-        <div class="sidebar">
+        <div class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <div class="user-info" id="currentUserName">المستخدم</div>
                 <button class="add-friend-btn" onclick="openAddFriendModal()" title="إضافة صديق">➕</button>
@@ -99,8 +117,9 @@
         </div>
 
         <!-- منطقة المحادثة -->
-        <div class="chat-area">
+        <div class="chat-area" id="chatArea">
             <div class="chat-header" id="chatHeader" style="display: none;">
+                <button onclick="backToList()" style="background:none;border:none;font-size:20px;cursor:pointer;margin-left:10px;">←</button>
                 <div class="avatar" id="chatAvatar">ص</div>
                 <div class="chat-header-info">
                     <div class="chat-header-name" id="chatFriendName">اسم الصديق</div>
@@ -114,7 +133,7 @@
 
             <div class="input-area" id="inputArea" style="display: none;">
                 <button class="attach-btn" onclick="document.getElementById('fileInput').click()" title="إرفاق ملف">📎</button>
-                <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(this)">
+                <input type="file" id="fileInput" class="hidden" onchange="handleFileUpload(this)" accept="image/*,video/*,.pdf,.doc,.docx">
                 <input type="text" class="message-input" id="messageInput" placeholder="اكتب رسالة..." onkeypress="if(event.key==='Enter') sendMessage()">
                 <button class="send-btn" onclick="sendMessage()" title="إرسال">➤</button>
             </div>
@@ -133,21 +152,30 @@
         </div>
     </div>
 
-    <!-- عنصر الصوت للرنين -->
-    <audio id="ringtone" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"></audio>
+    <!-- عناصر الصوت للرنات المختلفة -->
+    <audio id="ringtone-default" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
+    <audio id="ringtone-classic" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
+    <audio id="ringtone-modern" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
+    <audio id="ringtone-fun" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
 
     <script>
+        // === إعدادات الخادم ===
+        // ⚠️ غيّر هذا الرابط إلى رابط Render الخاص بك
+        const BACKEND_URL = "https://chat-core-tts.onrender.com";
+        const API_BASE = BACKEND_URL;
+        const WS_BASE = BACKEND_URL.replace(/^http/, 'ws');
+
         // === إعدادات الحالة ===
         let currentUser = null;
         let currentChatFriend = null;
         let ws = null;
-        const API_BASE = "http://localhost:8000"; // تأكد من أن هذا يطابق منفذ تشغيل Python
 
         // === دوال التسجيل والدخول ===
         async function registerUser() {
             const contact = document.getElementById('regContact').value.trim();
             const name = document.getElementById('regName').value.trim();
             const lang = document.getElementById('regLang').value;
+            const ringtone = document.getElementById('regRingtone').value;
 
             if (!contact || !name) return alert("يرجى ملء جميع الحقول");
 
@@ -155,18 +183,21 @@
                 const res = await fetch(`${API_BASE}/users/register`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ contact, name, lang, ringtone: "default" })
+                    body: JSON.stringify({ contact, name, lang, ringtone })
                 });
                 const data = await res.json();
                 if (data.status === "success") {
                     currentUser = data.user;
+                    localStorage.setItem('currentUser', JSON.stringify(currentUser));
                     document.getElementById('currentUserName').textContent = currentUser.name;
                     document.getElementById('loginScreen').classList.add('hidden');
                     document.getElementById('appContainer').classList.remove('hidden');
                     loadFriends();
+                } else {
+                    alert("فشل التسجيل");
                 }
             } catch (e) {
-                alert("خطأ في الاتصال بالخادم. تأكد من تشغيل backend.");
+                alert("خطأ في الاتصال بالخادم. تأكد من تشغيل backend على: " + API_BASE);
             }
         }
 
@@ -178,6 +209,11 @@
                 const list = document.getElementById('friendList');
                 list.innerHTML = "";
                 
+                if (data.friends.length === 0) {
+                    list.innerHTML = '<div style="text-align:center;padding:20px;color:#667781;">لا يوجد أصدقاء. اضغط ➕ لإضافة صديق</div>';
+                    return;
+                }
+
                 data.friends.forEach(friend => {
                     const div = document.createElement('div');
                     div.className = 'friend-item';
@@ -191,15 +227,22 @@
                     `;
                     list.appendChild(div);
                 });
-            } catch (e) { console.error("فشل تحميل الأصدقاء", e); }
+            } catch (e) { 
+                console.error("فشل تحميل الأصدقاء", e); 
+                alert("فشل الاتصال بالخادم");
+            }
         }
 
-        function openAddFriendModal() { document.getElementById('addFriendModal').style.display = 'flex'; }
-        function closeAddFriendModal() { document.getElementById('addFriendModal').style.display = 'none'; }
+        function openAddFriendModal() { 
+            document.getElementById('addFriendModal').style.display = 'flex'; 
+        }
+        function closeAddFriendModal() { 
+            document.getElementById('addFriendModal').style.display = 'none'; 
+        }
 
         async function sendFriendRequest() {
             const to_contact = document.getElementById('newFriendContact').value.trim();
-            if (!to_contact) return;
+            if (!to_contact) return alert("يرجى إدخال رقم الهاتف أو البريد الإلكتروني");
             
             try {
                 const res = await fetch(`${API_BASE}/friends/request`, {
@@ -211,10 +254,13 @@
                 if (res.ok) {
                     alert("تم إرسال طلب الصداقة بنجاح!");
                     closeAddFriendModal();
+                    document.getElementById('newFriendContact').value = "";
                 } else {
                     alert(data.detail || "فشل الإرسال");
                 }
-            } catch (e) { alert("خطأ في الشبكة"); }
+            } catch (e) { 
+                alert("خطأ في الشبكة"); 
+            }
         }
 
         // === إدارة المحادثة ===
@@ -228,21 +274,29 @@
             document.getElementById('inputArea').style.display = 'flex';
             document.getElementById('chatFriendName').textContent = friend.name;
             document.getElementById('chatAvatar').textContent = friend.name.charAt(0).toUpperCase();
-            document.getElementById('messagesContainer').innerHTML = ""; // مسح الرسائل القديمة للعرض
+            document.getElementById('messagesContainer').innerHTML = "";
             
-            // تمييز الصديق النشط
-            document.querySelectorAll('.friend-item').forEach(el => el.classList.remove('active'));
-            // (يمكن إضافة منطق لتمييز العنصر النشط هنا)
+            // للجوال: إخفاء القائمة وإظهار المحادثة
+            if (window.innerWidth <= 768) {
+                document.getElementById('sidebar').classList.add('hidden-mobile');
+                document.getElementById('chatArea').classList.add('active');
+            }
 
             connectWebSocket();
         }
-function connectWebSocket() {
-    if (ws) ws.close();
-    const chatId = getChatId(currentUser.contact, currentChatFriend.contact);
-    const wsUrl = `${WS_BASE}/ws/${chatId}`;   // ← كان ws://localhost:8000/ws/...
-    ws = new WebSocket(wsUrl);
-    // ... بقية الكود كما هو
-}
+
+        function backToList() {
+            document.getElementById('sidebar').classList.remove('hidden-mobile');
+            document.getElementById('chatArea').classList.remove('active');
+            if (ws) ws.close();
+        }
+
+        function connectWebSocket() {
+            if (ws) ws.close();
+            const chatId = getChatId(currentUser.contact, currentChatFriend.contact);
+            const wsUrl = `${WS_BASE}/ws/${chatId}`;
+            
+            ws = new WebSocket(wsUrl);
 
             ws.onopen = () => {
                 ws.send(JSON.stringify({ type: "auth", contact: currentUser.contact }));
@@ -251,13 +305,25 @@ function connectWebSocket() {
             ws.onmessage = (event) => {
                 const msg = JSON.parse(event.data);
                 if (msg.type === "history") {
-                    msg.data.forEach(h => renderMessage(h.from, h.text, h.translations[currentUser.lang], h.time, h.from === currentUser.contact));
+                    msg.data.forEach(h => {
+                        const translated = h.translations && h.translations[currentUser.lang];
+                        renderMessage(h.from, h.text, translated, h.time, h.from === currentUser.contact);
+                    });
                 } else if (msg.type === "new_message") {
                     renderMessage(msg.from, msg.original, msg.translated, msg.time, false);
-                    playRingtone();
+                    playRingtone(currentChatFriend.ringtone || 'default');
                 } else if (msg.type === "message_sent") {
-                    // يمكن إضافة علامة "صح" هنا
+                    console.log("تم إرسال الرسالة");
                 }
+            };
+
+            ws.onerror = (error) => {
+                console.error("WebSocket error:", error);
+                alert("خطأ في الاتصال. تأكد من أن الخادم يعمل على: " + BACKEND_URL);
+            };
+
+            ws.onclose = () => {
+                console.log("WebSocket closed");
             };
         }
 
@@ -311,18 +377,33 @@ function connectWebSocket() {
                 if (data.status === "success") {
                     const time = Date.now() / 1000;
                     renderMessage(currentUser.contact, `📎 ملف مرفق: ${file.name}`, null, time, true);
-                    // ملاحظة: في التطبيق الحقيقي، سترسل رابط الملف عبر WebSocket أيضاً
+                } else {
+                    alert("فشل رفع الملف");
                 }
-            } catch (e) { alert("فشل رفع الملف"); }
-            input.value = ""; // إعادة التعيين
+            } catch (e) { 
+                alert("فشل رفع الملف"); 
+            }
+            input.value = "";
         }
 
         // === الرنات ===
-        function playRingtone() {
-            const audio = document.getElementById('ringtone');
+        function playRingtone(ringtoneType) {
+            const audio = document.getElementById(`ringtone-${ringtoneType}`) || document.getElementById('ringtone-default');
             audio.currentTime = 0;
             audio.play().catch(e => console.log("تشغيل الصوت يتطلب تفاعل المستخدم أولاً"));
         }
+
+        // === تحميل المستخدم المحفوظ ===
+        window.onload = () => {
+            const saved = localStorage.getItem('currentUser');
+            if (saved) {
+                currentUser = JSON.parse(saved);
+                document.getElementById('currentUserName').textContent = currentUser.name;
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('appContainer').classList.remove('hidden');
+                loadFriends();
+            }
+        };
     </script>
 </body>
 </html>
