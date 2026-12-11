@@ -27,7 +27,25 @@
         .chat-screen.active { display: flex; }
         
         .chat-header { background: #075e54; color: white; padding: 12px 15px; display: flex; align-items: center; gap: 12px; }
-        .back-btn { background: none; border: none; color: white; font-size: 28px; cursor: pointer; padding: 5px 10px; }
+        
+        /* زر الرجوع المحسّن */
+        .back-btn { 
+            background: rgba(255,255,255,0.2); 
+            border: 2px solid white; 
+            color: white; 
+            font-size: 24px; 
+            cursor: pointer; 
+            padding: 8px 15px; 
+            border-radius: 25px;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+        .back-btn:active { 
+            background: white; 
+            color: #075e54; 
+            transform: scale(0.95); 
+        }
+        
         .chat-avatar { width: 40px; height: 40px; border-radius: 50%; background: #128c7e; display: flex; align-items: center; justify-content: center; font-weight: bold; }
         .chat-name { flex: 1; font-weight: bold; }
         
@@ -97,14 +115,13 @@
     <!-- شاشة المحادثة -->
     <div class="chat-screen" id="chatScreen">
         <div class="chat-header">
-            <button class="back-btn" onclick="backToFriends()">→</button>
+            <button class="back-btn" onclick="goBack()">→ رجوع</button>
             <div class="chat-avatar" id="chatAvatar">ص</div>
             <div class="chat-name" id="chatName">الصديق</div>
         </div>
         
         <div class="messages" id="messages"></div>
         
-        <!-- شريط الأدوات الكبير -->
         <div class="toolbar">
             <button class="tool-btn" onclick="openCamera()" title="كاميرا">📷</button>
             <button class="tool-btn" onclick="pickImage()" title="صورة">🖼️</button>
@@ -113,7 +130,6 @@
             <button class="tool-btn" id="micBtn" onclick="toggleMic()" title="ميكروفون">🎤</button>
         </div>
         
-        <!-- حقل الإدخال والأزرار -->
         <div class="input-row">
             <input type="text" id="msgInput" placeholder="اكتب رسالة...">
             <button class="action-btn translate-btn" onclick="translateMsg()">🌐</button>
@@ -122,7 +138,6 @@
     </div>
 </div>
 
-<!-- نافذة إضافة صديق -->
 <div class="modal" id="addModal">
     <div class="modal-box">
         <h3>➕ إضافة صديق</h3>
@@ -134,7 +149,6 @@
     </div>
 </div>
 
-<!-- نافذة الترجمة -->
 <div class="modal" id="transModal">
     <div class="modal-box">
         <h3>🌐 ترجمة إلى:</h3>
@@ -153,13 +167,11 @@
     </div>
 </div>
 
-<!-- المدخلات المخفية -->
 <input type="file" id="cameraIn" class="hidden" accept="image/*" capture="environment" onchange="uploadFile(this)">
 <input type="file" id="imageIn" class="hidden" accept="image/*" onchange="uploadFile(this)">
 <input type="file" id="videoIn" class="hidden" accept="video/*" onchange="uploadFile(this)">
 <input type="file" id="fileIn" class="hidden" onchange="uploadFile(this)">
 
-<!-- Toast -->
 <div class="toast" id="toast"></div>
 
 <script>
@@ -173,13 +185,11 @@ let recorder = null;
 let chunks = [];
 let recording = false;
 
-// === الدخول التلقائي ===
 window.onload = () => {
     let saved = localStorage.getItem('user');
     if (saved) {
         user = JSON.parse(saved);
     } else {
-        // إنشاء مستخدم تلقائي
         user = {
             contact: 'user_' + Math.random().toString(36).substr(2, 9),
             name: 'مستخدم ' + Math.floor(Math.random() * 1000),
@@ -188,7 +198,6 @@ window.onload = () => {
         };
         localStorage.setItem('user', JSON.stringify(user));
         
-        // تسجيله في الخادم
         fetch(API + "/users/register", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
@@ -200,7 +209,6 @@ window.onload = () => {
     loadFriends();
 };
 
-// === تحميل الأصدقاء ===
 function loadFriends() {
     fetch(API + "/friends/list/" + user.contact)
     .then(r => r.json())
@@ -229,7 +237,6 @@ function loadFriends() {
     .catch(e => toast('❌ خطأ في الاتصال'));
 }
 
-// === إضافة صديق ===
 function showAddFriend() { document.getElementById('addModal').classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 
@@ -255,7 +262,6 @@ function sendFriendReq() {
     .catch(e => toast('❌ خطأ'));
 }
 
-// === فتح المحادثة ===
 function openChat(f) {
     friend = f;
     document.getElementById('chatScreen').classList.add('active');
@@ -265,10 +271,17 @@ function openChat(f) {
     connectWS();
 }
 
-function backToFriends() {
+// === زر الرجوع المحسّن ===
+function goBack() {
+    console.log('زر الرجوع تم الضغط عليه');
     document.getElementById('chatScreen').classList.remove('active');
-    if (ws) ws.close();
+    if (ws) {
+        ws.close();
+        ws = null;
+    }
+    friend = null;
     loadFriends();
+    toast('📋 قائمة الأصدقاء');
 }
 
 function connectWS() {
@@ -296,7 +309,6 @@ function connectWS() {
     ws.onerror = () => toast('⚠️ خطأ في الاتصال');
 }
 
-// === عرض الرسائل ===
 function addMsg(from, text, trans, time, isMine, fileUrl, fileType) {
     const div = document.createElement('div');
     div.className = 'msg ' + (isMine ? 'out' : 'in');
@@ -321,7 +333,6 @@ function addMsg(from, text, trans, time, isMine, fileUrl, fileType) {
     document.getElementById('messages').scrollTop = 999999;
 }
 
-// === إرسال نص ===
 function sendMsg() {
     const input = document.getElementById('msgInput');
     const text = input.value.trim();
@@ -332,7 +343,6 @@ function sendMsg() {
     input.value = '';
 }
 
-// === رفع الملفات ===
 function openCamera() { document.getElementById('cameraIn').click(); }
 function pickImage() { document.getElementById('imageIn').click(); }
 function pickVideo() { document.getElementById('videoIn').click(); }
@@ -361,7 +371,6 @@ function uploadFile(input) {
     .finally(() => input.value = '');
 }
 
-// === الميكروفون ===
 async function toggleMic() {
     const btn = document.getElementById('micBtn');
     
@@ -410,7 +419,6 @@ async function sendAudio(blob) {
     } catch(e) { toast('❌ فشل إرسال الصوت'); }
 }
 
-// === الترجمة ===
 function translateMsg() {
     const text = document.getElementById('msgInput').value.trim();
     if (!text) return toast('⚠️ اكتب نصاً أولاً');
@@ -444,7 +452,6 @@ function doTranslate() {
     .catch(e => toast('❌ فشل الترجمة'));
 }
 
-// === Toast ===
 function toast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg;
