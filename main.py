@@ -1,4 +1,4 @@
-import os  
+import os
 import time
 import asyncio
 import secrets
@@ -23,7 +23,6 @@ LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cl
 LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
-# تم نقل تعريف GROQ_KEYS هنا لإصلاح خطأ NameError
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
 GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
@@ -46,19 +45,20 @@ class RoomManager:
             self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
             return code
 
-    async def join(self, code, ws, name, lang):
+    async def join(self, code, ws, name, lang, listen_lang=None):
         async with self.lock:
             if code not in self.rooms:
                 self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
             if len(self.rooms[code]["users"]) >= 50:
                 return False
-            self.rooms[code]["users"][ws] = {"name": name, "lang": lang}
+            self.rooms[code]["users"][ws] = {"name": name, "lang": lang, "listen_lang": listen_lang or lang}
             return True
 
-    async def update_user_lang(self, code, ws, new_lang):
+    async def update_user_lang(self, code, ws, new_lang, new_listen_lang=None):
         async with self.lock:
             if code in self.rooms and ws in self.rooms[code]["users"]:
-                self.rooms[code]["users"][ws]["lang"] = new_lang
+                if new_lang: self.rooms[code]["users"][ws]["lang"] = new_lang
+                if new_listen_lang: self.rooms[code]["users"][ws]["listen_lang"] = new_listen_lang
 
     async def leave(self, code, ws):
         async with self.lock:
@@ -77,7 +77,7 @@ class RoomManager:
         async with self.lock:
             if code not in self.rooms:
                 return []
-            return [{"name": u["name"], "lang": u["lang"]} for u in self.rooms[code]["users"].values()]
+            return [{"name": u["name"], "lang": u.get("listen_lang", u["lang"])} for u in self.rooms[code]["users"].values()]
 
     async def get_history(self, code):
         async with self.lock:
@@ -331,13 +331,14 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
 async def ws_endpoint(websocket: WebSocket, room_code: str):
     room_code = room_code.upper().strip()
     await websocket.accept()
-    joined, my_name, my_lang = False, "User", "ar"
+    joined, my_name, my_lang, my_listen_lang = False, "User", "ar", "ar"
     try:
         first = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
         if first.get("type") != "join": await websocket.close(); return
         my_name = (first.get("name") or "User")[:30]
         my_lang = first.get("lang", "ar")
-        if not await room_manager.join(room_code, websocket, my_name, my_lang):
+        my_listen_lang = first.get("listen_lang", my_lang)
+        if not await room_manager.join(room_code, websocket, my_name, my_lang, my_listen_lang):
             await websocket.send_json({"type": "error", "message": "Room full"}); await websocket.close(); return
         joined = True
         await websocket.send_json({"type": "joined", "users": await room_manager.get_users_list(room_code), "history": await room_manager.get_history(room_code)})
@@ -347,19 +348,22 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
             mtype = msg.get("type")
             if mtype == "ping": await websocket.send_json({"type": "pong"})
             elif mtype == "change_lang":
-                my_lang = msg.get("lang", "ar"); await room_manager.update_user_lang(room_code, websocket, my_lang)
+                my_lang = msg.get("lang", my_lang)
+                my_listen_lang = msg.get("listen_lang", my_listen_lang)
+                await room_manager.update_user_lang(room_code, websocket, my_lang, my_listen_lang)
             elif mtype in ["rtc-offer", "rtc-answer", "rtc-ice"]: await room_manager.broadcast(room_code, msg, exclude=websocket)
             elif mtype == "message":
                 text = (msg.get("text") or "").strip()[:2000]
                 if not text: continue
                 ws_users = await room_manager.get_ws_users(room_code)
-                target_langs = set(u["lang"] for u in ws_users.values()) - {my_lang}
+                target_langs = set(u.get("listen_lang", u["lang"]) for u in ws_users.values()) - {my_lang}
                 translations: Dict[str, str] = {my_lang: text}
                 for tgt in target_langs:
                     translations[tgt] = await translate_text(text, my_lang, tgt)
                 await room_manager.add_history(room_code, {"from": my_name, "original": text, "from_lang": my_lang, "translations": translations})
                 for ws, u in ws_users.items():
-                    try: await ws.send_json({"type": "translated", "from_name": my_name, "from_lang": my_lang, "original": text, "translated": translations.get(u["lang"], text), "target_lang": u["lang"], "is_mine": (ws == websocket)})
+                    user_listen = u.get("listen_lang", u["lang"])
+                    try: await ws.send_json({"type": "translated", "from_name": my_name, "from_lang": my_lang, "original": text, "translated": translations.get(user_listen, text), "target_lang": user_listen, "is_mine": (ws == websocket)})
                     except Exception: pass
     except (WebSocketDisconnect, asyncio.TimeoutError): pass
     finally:
