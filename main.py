@@ -21,7 +21,7 @@ logger = logging.getLogger("chat-core")
 # تم تصحيح أسماء نماذج Groq هنا
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+GROQ_TEXT_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 
 class RoomManager:
@@ -73,7 +73,7 @@ class RoomManager:
         async with self.lock:
             if code not in self.rooms:
                 return []
-            return [{"name": u["name"], "lang": u.get("lang", "ar"), "listen_lang": u.get("listen_lang", u.get("lang", "ar"))} for u in self.rooms[code]["users"].values()]
+            return [{"name": u["name"], "lang": u.get("listen_lang", u["lang"])} for u in self.rooms[code]["users"].values()]
 
     async def get_history(self, code):
         async with self.lock:
@@ -196,10 +196,12 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
         if out:
             _trans_cache[k] = (out, time.time())
             return out
-        return text
+        raise HTTPException(502, detail="خدمة الترجمة لم تُرجع نتيجة.")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.exception("Translation error")
-        raise HTTPException(status_code=502, detail="تعذر إتمام الترجمة من خدمة Groq. تحقق من المفتاح والحدود والنماذج.") from e
+        logger.error(f"Translation error: {e}")
+        raise HTTPException(502, detail="تعذر إتمام الترجمة عبر خدمة Groq.")
 
 HALLUCINATION_BLACKLIST = [
     "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية", 
@@ -220,7 +222,7 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms < 250: return True, "too_short"
+    if duration_ms and duration_ms < 1000: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
@@ -300,22 +302,25 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         reject, reason = _should_reject(result, duration_ms)
         if reject: return {"original": "", "translated": "", "reason": reason}
         original = (result.get("text") or "").strip()
-        detected = (result.get("language") or "").strip().lower()
-        language_codes = {
-            "arabic": "ar", "french": "fr", "english": "en", "german": "de",
-            "turkish": "tr", "italian": "it", "spanish": "es", "portuguese": "pt",
-            "chinese": "zh", "russian": "ru", "dutch": "nl", "norwegian": "no"
+        # Whisper يكتشف لغة المتحدث تلقائياً عندما لا تُرسل لغة مفروضة من الواجهة.
+        detected = (result.get("language") or language or "ar").strip().lower()
+        whisper_aliases = {
+            "arabic": "ar", "english": "en", "french": "fr", "german": "de",
+            "turkish": "tr", "italian": "it", "chinese": "zh", "russian": "ru",
+            "spanish": "es", "portuguese": "pt", "dutch": "nl", "norwegian": "no",
+            "japanese": "ja", "korean": "ko", "hindi": "hi", "indonesian": "id",
+            "ukrainian": "uk", "polish": "pl", "swedish": "sv", "danish": "da",
+            "finnish": "fi", "greek": "el", "hebrew": "he", "persian": "fa",
+            "urdu": "ur", "vietnamese": "vi", "thai": "th", "malay": "ms"
         }
-        source_lang = language or language_codes.get(detected, detected or "ar")
+        source_lang = whisper_aliases.get(detected, detected)
         translated = original
         if target_lang and target_lang != source_lang:
             translated = await translate_text(original, source_lang, target_lang)
         return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
     except HTTPException:
         raise
-    except Exception as e:
-        logger.exception("Transcribe endpoint failed")
-        raise HTTPException(500, detail=f"Transcribe Error: {e}")
+    except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
@@ -334,7 +339,7 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
             await websocket.send_json({"type": "error", "message": "Room full"}); await websocket.close(); return
         joined = True
         await websocket.send_json({"type": "joined", "users": await room_manager.get_users_list(room_code), "history": await room_manager.get_history(room_code)})
-        await room_manager.broadcast(room_code, {"type": "user_joined", "name": my_name, "lang": my_lang, "listen_lang": my_listen_lang}, exclude=websocket)
+        await room_manager.broadcast(room_code, {"type": "user_joined", "name": my_name}, exclude=websocket)
         while True:
             msg = await websocket.receive_json()
             mtype = msg.get("type")
