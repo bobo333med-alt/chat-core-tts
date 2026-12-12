@@ -309,10 +309,11 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 </div>
 
 <div class="overlay" id="chatOverlay" style="display:none; justify-content:flex-start; gap:10px; padding:15px;">
-  <div style="width:100%; max-width:420px; display:flex; align-items:center; gap:10px; flex-shrink:0;">
+  <div style="width:100%; max-width:420px; display:flex; align-items:center; gap:6px; flex-shrink:0;">
     <button id="chBack">←</button>
-    <strong id="chName" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:16px; color:#fff;"></strong>
-    <select id="chLang" class="lang-select" style="width:100px; height:34px; font-size:12px; border-radius:10px;" title="Translate to"></select>
+    <strong id="chName" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; color:#fff;"></strong>
+    <select id="myLangSel" class="lang-select" style="width:85px; height:32px; font-size:11px; border-radius:8px;" title="My Language"></select>
+    <select id="chLang" class="lang-select" style="width:85px; height:32px; font-size:11px; border-radius:8px;" title="Translate to"></select>
   </div>
   <div id="chMsgs" style="flex:1; width:100%; max-width:420px; overflow-y:auto; padding:15px; display:flex; flex-direction:column; gap:8px;"></div>
   <div id="chStatus" style="min-height:16px; font-size:12px; color:#fbbf24; width:100%; max-width:420px; text-align:center; font-weight:bold;"></div>
@@ -541,6 +542,7 @@ const callOverlay = $('callOverlay'), callRemoteVideo = $('callRemoteVideo'), ca
 const callMicBtn = $('callMicBtn'), callCamBtn = $('callCamBtn'), callEndBtn = $('callEndBtn'), callStatus = $('callStatus'), callTransBtn = $('callTransBtn');
 const callTranslateBox = $('callTranslateBox'), callTransOriginal = $('callTransOriginal'), callTransTranslated = $('callTransTranslated');
 const callLangSelect = $('callLangSelect');
+const myLangSel = $('myLangSel');
 
 $('btnLogout').addEventListener('click', logoutUser);
 
@@ -563,7 +565,21 @@ let _chLangPopulated = false;
 
 myLang = langA.value || 'ar';
 myListenLang = myLang;
-langA.addEventListener('change', () => { myLang = langA.value; });
+langA.addEventListener('change', () => {
+  myLang = langA.value;
+  if (db && currentUser) {
+    db.collection('users').doc(currentUser.uid).set({ lang: myLang }, { merge: true }).catch(()=>{});
+  }
+});
+if (myLangSel) {
+  myLangSel.addEventListener('change', () => {
+    myLang = myLangSel.value;
+    if (langA) langA.value = myLang;
+    if (db && currentUser) {
+      db.collection('users').doc(currentUser.uid).set({ lang: myLang }, { merge: true }).catch(()=>{});
+    }
+  });
+}
 
 // Call Variables
 let ws = null, wsReconnectTimer = null, pingInterval = null, currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
@@ -963,10 +979,18 @@ function renderFriendsUI() {
 async function ensureMyCode() {
   const uref = db.collection('users').doc(currentUser.uid);
   const snap = await uref.get();
-  if (snap.exists && snap.data().code) { myFriendCode = snap.data().code; return; }
+  if (snap.exists && snap.data().code) {
+    myFriendCode = snap.data().code;
+    if (snap.data().lang) {
+      myLang = snap.data().lang;
+      if (langA) langA.value = myLang;
+      if (myLangSel) myLangSel.value = myLang;
+    }
+    return;
+  }
   for (let i = 0; i < 5; i++) {
     const code = genFriendCode(); const cref = db.collection('codes').doc(code);
-    try { await db.runTransaction(async tx => { const c = await tx.get(cref); if (c.exists) throw new Error('taken'); tx.set(cref, { uid: currentUser.uid, name: myDisplayName() }); tx.set(uref, { code, name: myDisplayName() }, { merge: true }); }); myFriendCode = code; return; } catch (e) { if (e.message !== 'taken') throw e; }
+    try { await db.runTransaction(async tx => { const c = await tx.get(cref); if (c.exists) throw new Error('taken'); tx.set(cref, { uid: currentUser.uid, name: myDisplayName() }); tx.set(uref, { code, name: myDisplayName(), lang: myLang }, { merge: true }); }); myFriendCode = code; return; } catch (e) { if (e.message !== 'taken') throw e; }
   }
   throw new Error('Could not allocate a friend code');
 }
@@ -1077,16 +1101,36 @@ renderPlaylist();
 // ==========================================
 const CHAT_LANGS = [['ar','🇹🇳 العربية'],['fr','🇫🇷 Français'],['en','🇬🇧 English'],['de','🇩🇪 Deutsch'],['tr','🇹🇷 Türkçe'],['it','🇮🇹 Italiano'],['zh','🇨🇳 中文'],['ru','🇷🇺 Русский'],['es','🇪🇸 Español'],['pt','🇵🇹 Português'],['nl','🇳🇱 Nederlands'],['no','🇳🇴 Norsk']];
 function populateChLang() {
-  const el = $('chLang'); if (!el || _chLangPopulated) return;
-  el.innerHTML = '';
-  CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; el.appendChild(o); });
+  if (_chLangPopulated) return;
+  const chLang = $('chLang');
+  chLang.innerHTML = '';
+  if (myLangSel) myLangSel.innerHTML = '';
+  CHAT_LANGS.forEach(([v, label]) => {
+    const o1 = document.createElement('option'); o1.value = v; o1.textContent = label; chLang.appendChild(o1);
+    if (myLangSel) {
+      const o2 = document.createElement('option'); o2.value = v; o2.textContent = label; myLangSel.appendChild(o2);
+    }
+  });
   _chLangPopulated = true;
 }
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
   chatOpenWith = friend; chatMsgsCache = []; populateChLang();
   $('chName').textContent = friend.name || '?';
-  $('chLang').value = myLang || 'ar';
+  
+  if (myLangSel) myLangSel.value = myLang;
+
+  try {
+    const friendDoc = await db.collection('users').doc(friend.uid).get();
+    if (friendDoc.exists && friendDoc.data().lang) {
+      $('chLang').value = friendDoc.data().lang;
+    } else {
+      $('chLang').value = 'en';
+    }
+  } catch(e) {
+    $('chLang').value = 'en';
+  }
+
   $('chMsgs').innerHTML = ''; $('chStatus').textContent = 'جارٍ التحميل...';
   $('friendsOverlay').style.display = 'none';
   $('chatOverlay').style.display = 'flex';
@@ -1118,15 +1162,17 @@ async function sendChatMessage() {
   const targetLang = $('chLang').value || 'en';
   $('chInput').value = ''; $('chStatus').textContent = '⏳ جاري الترجمة...';
   let translated = '';
-  try {
-    const res = await fetch(SERVER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [
-        { role: 'system', content: 'Translate from ' + langNameFor(myLang) + ' to ' + langNameFor(targetLang) + '. Output ONLY the translation.' },
-        { role: 'user', content: text }
-      ], is_translation: true })
-    });
-    const data = await res.json(); translated = (data.reply || '').trim();
-  } catch (e) { translated = ''; }
+  if (targetLang !== myLang) {
+    try {
+      const res = await fetch(SERVER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [
+          { role: 'system', content: 'Translate from ' + langNameFor(myLang) + ' to ' + langNameFor(targetLang) + '. Output ONLY the translation.' },
+          { role: 'user', content: text }
+        ], is_translation: true })
+      });
+      const data = await res.json(); translated = (data.reply || '').trim();
+    } catch (e) { translated = ''; }
+  }
   try {
     const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
     const now = Date.now();
