@@ -338,7 +338,7 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
   <div class="call-controls">
     <button class="call-btn toggle" id="callMicBtn">🎤</button>
     <button class="call-btn toggle" id="callCamBtn">📷</button>
-    <button class="call-btn translate" id="callTransBtn">🌐</button>
+    <button class="call-btn translate" id="callTransBtn" title="تشغيل أو إيقاف الترجمة" aria-label="تشغيل أو إيقاف الترجمة" aria-pressed="false">🌐</button>
     <button class="call-btn end" id="callEndBtn">✕</button>
   </div>
 </div>
@@ -712,88 +712,108 @@ stopAudioBtn.addEventListener('click', () => { stopAudio(); if (localRecorder &&
 // FACE-TO-FACE
 // ==========================================
 async function toggleLocalMic(speaker) {
-  if (isLocalProcessing) return;
   unlockAudio();
+
+  // الضغط مرة ثانية يوقف التسجيل المستمر ويرسل آخر مقطع.
   if (localRecorder && localRecorder.state === 'recording') {
     localRecorder.stop();
-    micA.classList.remove('recording');
-    micB.classList.remove('recording');
-    setStatus('⏳ Processing...');
+    setStatus('⏳ تم إيقاف التسجيل؛ يجري إرسال آخر مقطع...');
     return;
   }
-  if (localRecorder) { try { localRecorder.stop(); } catch(e){} }
+
+  if (localRecorder) {
+    try { localRecorder.stop(); } catch (e) {}
+  }
+
   currentSpeaker = speaker;
   const lang = speaker === 'A' ? langA.value : langB.value;
   const targetLang = speaker === 'A' ? langB.value : langA.value;
   const btn = speaker === 'A' ? micA : micB;
+
   try {
-    localStreamMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = audioCtx.createMediaStreamSource(localStreamMic);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    source.connect(analyser);
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0;
-    const rmsInterval = setInterval(() => {
-      analyser.getFloatTimeDomainData(rmsBuffer);
-      let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-      const rms = Math.sqrt(sum / rmsBuffer.length);
-      if (rms > rmsMax) rmsMax = rms;
-    }, 100);
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    localRecorder = new MediaRecorder(localStreamMic, { mimeType });
-    localChunks = [];
-    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
-    localRecorder.onstop = async () => {
-      clearInterval(rmsInterval);
-      localStreamMic.getTracks().forEach(t => t.stop());
-      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
-      const durationMs = Date.now() - localStartTime;
-      if (durationMs < 800 || rmsMax < 0.005) {
-        isLocalProcessing = false; unlockMics();
-        if (durationMs >= 800) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
+    localStreamMic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+
+    const streamForThisSession = localStreamMic;
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus' : 'audio/webm';
+
+    localRecorder = new MediaRecorder(streamForThisSession, { mimeType });
+    let segmentStartedAt = Date.now();
+    let activeSpeaker = speaker;
+    let activeLang = lang;
+    let activeTargetLang = targetLang;
+
+    // كل 15 ثانية يرسل المتصفح مقطعاً مستقلاً دون إيقاف التسجيل.
+    // طلب ترجمة كل مقطع يعمل بالتوازي مع تسجيل المقطع التالي.
+    localRecorder.ondataavailable = async (event) => {
+      if (!event.data || event.data.size < 1000) {
+        segmentStartedAt = Date.now();
         return;
       }
-      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
-      setStatus('⏳ جاري استخراج النص والترجمة...');
-      const formData = new FormData();
-      formData.append('file', blob, 'audio.webm');
-      formData.append('target_lang', targetLang);
-      formData.append('language', lang);
-      formData.append('duration_ms', String(durationMs));
-      try {
-        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            addMsg(`${speaker === 'A' ? 'You' : 'Friend'}: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
-            if (isTranslatorMode) {
-              if (data.translated) {
-                addMsg(`↳ ${data.translated}`, 'bot', targetLang);
-                speak(data.translated, targetLang);
-              }
-            } else {
-              ask(data.original, lang, targetLang, speaker);
-            }
-          } else {
-            addMsg(`⚠️ لم يتم التعرف على كلام.`, 'bot');
-          }
-        }
-      } catch(e) { console.warn('Audio upload failed', e); }
-      isLocalProcessing = false;
+      const durationMs = Math.max(1000, Date.now() - segmentStartedAt);
+      segmentStartedAt = Date.now();
+      await processFaceToFaceChunk(event.data, durationMs, activeSpeaker, activeLang, activeTargetLang);
+    };
+
+    localRecorder.onerror = (event) => {
+      console.error('Face-to-Face recorder error:', event.error || event);
+      setStatus('⚠️ حدث خطأ أثناء التسجيل.');
+    };
+
+    localRecorder.onstop = () => {
+      streamForThisSession.getTracks().forEach(track => track.stop());
+      if (localStreamMic === streamForThisSession) localStreamMic = null;
+      localRecorder = null;
       unlockMics();
     };
-    localRecorder.start();
+
+    // 15000 = مقطع كل 15 ثانية. لا ننتظر انتهاء الترجمة لإكمال التسجيل.
+    localRecorder.start(15000);
     localStartTime = Date.now();
     btn.classList.add('recording');
     micA.disabled = speaker !== 'A';
     micB.disabled = speaker !== 'B';
-    setStatus(`🎤 Listening (${speaker === 'A' ? 'You' : 'Friend'})...`);
+    setStatus(`🎤 تسجيل مستمر: ${speaker === 'A' ? 'المتحدث الأول' : 'المتحدث الثاني'} — إرسال كل 15 ثانية. اضغط لإيقافه.`);
   } catch (e) {
-    addMsg("⚠️ تعذر الوصول للمايك.", "bot");
-    isLocalProcessing = false;
+    console.error('Face-to-Face microphone error:', e);
+    addMsg('⚠️ تعذر الوصول إلى الميكروفون.', 'bot');
+    if (localStreamMic) localStreamMic.getTracks().forEach(track => track.stop());
+    localStreamMic = null;
+    localRecorder = null;
     unlockMics();
+  }
+}
+
+async function processFaceToFaceChunk(blob, durationMs, speaker, lang, targetLang) {
+  const formData = new FormData();
+  formData.append('file', blob, 'audio.webm');
+  formData.append('target_lang', targetLang);
+  formData.append('language', lang);
+  formData.append('duration_ms', String(durationMs));
+
+  try {
+    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+
+    if (data.original && data.original.trim().length > 1) {
+      addMsg(`${speaker === 'A' ? 'You' : 'Friend'}: ${data.original}`,
+        speaker === 'A' ? 'user-a' : 'user-b', lang);
+
+      if (isTranslatorMode) {
+        if (data.translated) {
+          addMsg(`↳ ${data.translated}`, 'bot', targetLang);
+          speak(data.translated, targetLang);
+        }
+      } else {
+        ask(data.original, lang, targetLang, speaker);
+      }
+    }
+  } catch (error) {
+    console.warn('Face-to-Face audio chunk failed:', error);
+    setStatus('⚠️ تعذر إرسال أحد المقاطع؛ التسجيل مستمر.');
   }
 }
 function unlockMics() {
@@ -1410,7 +1430,7 @@ async function startVideoCall(isCaller = false) {
       callLocalVideo.srcObject = localStream;
       isCameraOn = true; callCamBtn.classList.remove('off');
       isWebRtcMicOn = true; callMicBtn.classList.remove('off');
-      localStream.getAudioTracks().forEach(t => t.enabled = true);
+      localStream.getAudioTracks().forEach(t => t.enabled = !isCallTranslating);
     } catch (err) {
       callStatus.textContent = '⚠️ تعذر الوصول للكاميرا/المايك';
       return;
@@ -1455,7 +1475,7 @@ async function startCall(roomCode, friend, isCaller = false) {
   callStatus.textContent = '⏳ جاري الاتصال...';
   callTranslateBox.style.display = 'none';
   callRemoteVideo.srcObject = null;
-  isCallTranslating = false; callTransBtn.classList.remove('active');
+  isCallTranslating = false; callTransBtn.classList.remove('active'); callTransBtn.setAttribute('aria-pressed', 'false');
   if (!_chLangPopulated) {
     callLangSelect.innerHTML = '';
     CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; callLangSelect.appendChild(o); });
@@ -1481,7 +1501,10 @@ function endCall() {
 callEndBtn.addEventListener('click', endCall);
 callMicBtn.addEventListener('click', () => {
   isWebRtcMicOn = !isWebRtcMicOn;
-  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = isWebRtcMicOn);
+  // أثناء الترجمة لا نرسل الصوت الخام عبر WebRTC؛ يلتقطه مسار الترجمة وحده.
+  if (localStream) localStream.getAudioTracks().forEach(track => {
+    track.enabled = isCallTranslating ? false : isWebRtcMicOn;
+  });
   callMicBtn.classList.toggle('off', !isWebRtcMicOn);
   callMicBtn.textContent = isWebRtcMicOn ? '🎤' : '🔇';
 });
@@ -1502,76 +1525,108 @@ callTransBtn.addEventListener('click', () => {
 });
 async function startCallTranslation() {
   if (isCallTranslating) return;
+
   try {
-    const transStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const transStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
     const rawTrack = transStream.getAudioTracks()[0];
-    translationAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = translationAudioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
-    const hp = translationAudioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 80;
-    const analyser = translationAudioCtx.createAnalyser(); analyser.fftSize = 512;
-    const destination = translationAudioCtx.createMediaStreamDestination();
-    source.connect(hp); hp.connect(analyser); analyser.connect(destination);
-    const filteredTrack = destination.stream.getAudioTracks()[0];
-    const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0, silenceStart = Date.now(), chunkStartTime = Date.now();
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    const startNewChunk = () => {
-      audioRecorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
-      let chunks = [];
-      audioRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-      audioRecorder.onstop = async () => {
-        const durationMs = Date.now() - chunkStartTime;
-        if (chunks.length === 0 || durationMs < 800 || rmsMax < 0.005) return;
-        const blob = new Blob(chunks, { type: mimeType });
-        const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', myListenLang);
-        formData.append('language', myLang);
-        formData.append('duration_ms', String(durationMs));
-        try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: 'message', text: data.original, translate: true }));
-              }
-            }
-          }
-        } catch(e) {}
-      };
-      audioRecorder.start();
-      chunkStartTime = Date.now(); rmsMax = 0; silenceStart = Date.now();
-    };
-    startNewChunk();
-    const vadInterval = setInterval(() => {
-      if (!isCallTranslating) return;
-      try {
-        analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-        const rms = Math.sqrt(sum / rmsBuffer.length);
-        if (rms > 0.01) { if (rms > rmsMax) rmsMax = rms; silenceStart = Date.now(); }
-        else { if (Date.now() - silenceStart > 1500 && audioRecorder.state === 'recording') { audioRecorder.stop(); startNewChunk(); } }
-      } catch(e){}
-    }, 200);
-    translationStartTime = Date.now();
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus' : 'audio/webm';
+
+    // إيقاف إرسال الميكروفون الخام للطرف الآخر أثناء الترجمة، مع إبقاء الاتصال نفسه.
+    if (localStream) localStream.getAudioTracks().forEach(track => track.enabled = false);
+
     isCallTranslating = true;
     callTransBtn.classList.add('active');
-    window._vadInterval = vadInterval; window._rawTrack = rawTrack;
-    if (isWebRtcMicOn) { isWebRtcMicOn = false; if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false); callMicBtn.classList.add('off'); callMicBtn.textContent = '🔇'; }
-  } catch (e) { callStatus.textContent = '⚠️ تعذر الوصول للمايك للترجمة'; }
+    callTransBtn.setAttribute('aria-pressed', 'true');
+    callStatus.textContent = '🌐 الترجمة مفعّلة — إرسال مقطع كل 15 ثانية';
+
+    audioRecorder = new MediaRecorder(transStream, { mimeType });
+    let segmentStartedAt = Date.now();
+
+    audioRecorder.ondataavailable = async (event) => {
+      if (!event.data || event.data.size < 1000) {
+        segmentStartedAt = Date.now();
+        return;
+      }
+      const durationMs = Math.max(1000, Date.now() - segmentStartedAt);
+      segmentStartedAt = Date.now();
+      await processCallTranslationChunk(event.data, durationMs);
+    };
+
+    audioRecorder.onerror = (event) => {
+      console.error('Call translation recorder error:', event.error || event);
+      callStatus.textContent = '⚠️ حدث خطأ في تسجيل الترجمة.';
+    };
+
+    audioRecorder.onstop = () => {
+      transStream.getTracks().forEach(track => track.stop());
+      if (localStream) localStream.getAudioTracks().forEach(track => {
+        track.enabled = isWebRtcMicOn;
+      });
+    };
+
+    // MediaRecorder يطلق dataavailable كل 15 ثانية ويواصل التسجيل دون توقف.
+    // كل طلب ترجمة يعمل بشكل مستقل بينما يستمر تسجيل المقطع اللاحق.
+    audioRecorder.start(15000);
+    translationStartTime = Date.now();
+  } catch (error) {
+    console.error('Could not start call translation:', error);
+    isCallTranslating = false;
+    callTransBtn.classList.remove('active');
+    callTransBtn.setAttribute('aria-pressed', 'false');
+    callStatus.textContent = '⚠️ تعذر الوصول إلى الميكروفون للترجمة.';
+    if (localStream) localStream.getAudioTracks().forEach(track => {
+      track.enabled = isWebRtcMicOn;
+    });
+  }
 }
+
+async function processCallTranslationChunk(blob, durationMs) {
+  const formData = new FormData();
+  formData.append('file', blob, 'audio.webm');
+  formData.append('target_lang', myListenLang || 'ar');
+  formData.append('language', myLang || '');
+  formData.append('duration_ms', String(durationMs));
+
+  try {
+    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+
+    if (data.original && data.original.trim().length > 1) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'message', text: data.original, translate: true }));
+      } else {
+        callStatus.textContent = '⚠️ التسجيل يعمل لكن اتصال الترجمة غير متاح حالياً.';
+      }
+    }
+  } catch (error) {
+    console.warn('Call translation chunk failed:', error);
+    callStatus.textContent = '⚠️ تعذر ترجمة مقطع؛ سيستمر تسجيل المقطع التالي.';
+  }
+}
+
 function stopCallTranslation() {
   if (!isCallTranslating) return;
+
   isCallTranslating = false;
-  if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
-  if (window._rawTrack) { try { window._rawTrack.stop(); } catch(e){} window._rawTrack = null; }
-  if (audioRecorder && audioRecorder.state === 'recording') audioRecorder.stop();
-  try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') translationAudioCtx.close(); } catch(e){}
-  translationAudioCtx = null;
   callTransBtn.classList.remove('active');
+  callTransBtn.setAttribute('aria-pressed', 'false');
   callTranslateBox.style.display = 'none';
-  if (!isWebRtcMicOn) { isWebRtcMicOn = true; if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true); callMicBtn.classList.remove('off'); callMicBtn.textContent = '🎤'; }
+
+  // stop() يرسل المقطع الأخير عبر ondataavailable قبل onstop.
+  if (audioRecorder && audioRecorder.state === 'recording') {
+    audioRecorder.stop();
+  }
+  audioRecorder = null;
+
+  // أعد الميكروفون العادي إلى حالته التي اختارها المستخدم.
+  if (localStream) localStream.getAudioTracks().forEach(track => {
+    track.enabled = isWebRtcMicOn;
+  });
+  callStatus.textContent = '📞 الترجمة متوقفة — المكالمة عادية.';
 }
 </script>
 </body>
