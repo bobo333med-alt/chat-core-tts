@@ -548,7 +548,8 @@ let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
 let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
-let myName = 'User', myLang = 'ar';
+let myLang = 'ar'; // Speaking language
+let myListenLang = 'ar'; // Listening language
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
 
 let localRecorder = null;
@@ -561,6 +562,7 @@ let isLocalProcessing = false;
 let _chLangPopulated = false;
 
 myLang = langA.value || 'ar';
+myListenLang = myLang;
 langA.addEventListener('change', () => { myLang = langA.value; });
 
 // Call Variables
@@ -574,6 +576,7 @@ let audioRecorder = null;
 let translationStartTime = 0;
 let translationAudioCtx = null;
 let currentCallFriend = null;
+let callIsCaller = false;
 
 const UI_ELEMENTS = ['topHeader', 'extraControls', 'chatContainer', 'inputRow', 'status', 'avatar-wrap'];
 function showAppUI() {
@@ -1046,7 +1049,7 @@ async function callFriend(f) {
   const code = "CALL" + Math.random().toString(36).substring(2, 8).toUpperCase();
   try { await db.collection('invites').add({ from: currentUser.uid, fromName: myDisplayName(), to: f.uid, room: code, createdAt: Date.now() }); } catch (e) { setFrMsg(frErrText(e)); return; }
   currentCallFriend = f;
-  startCall(code, f);
+  startCall(code, f, true);
 }
 function showInvite(inv) { currentInvite = inv; $('inviteText').textContent = frT('invite')(inv.fromName || '?'); $('inviteToast').style.display = 'block'; }
 async function dismissInvite(deleteDoc = true) { const inv = currentInvite; currentInvite = null; $('inviteToast').style.display = 'none'; if (inv && deleteDoc) { try { await db.collection('invites').doc(inv.id).delete(); } catch (e) {} } }
@@ -1056,7 +1059,7 @@ $('inviteJoin').addEventListener('click', async () => {
   await dismissInvite();
   const friend = friendsCache.find(f => f.uid === inv.from) || { uid: inv.from, name: inv.fromName };
   currentCallFriend = friend;
-  startCall(inv.room, friend);
+  startCall(inv.room, friend, false);
 });
 $('btnFriends').addEventListener('click', async () => {
   $('landingOverlay').style.display = 'none'; $('friendsOverlay').style.display = 'flex';
@@ -1214,7 +1217,7 @@ function stopPing() { if (pingInterval) { clearInterval(pingInterval); pingInter
 function connectWS(roomCode) {
   try { if (ws) ws.close(); } catch (e) {}
   ws = new WebSocket(BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws/' + String(roomCode).toUpperCase());
-  ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'join', name: myDisplayName(), lang: myLang })); } catch (e) {} startPing(); };
+  ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'join', name: myDisplayName(), lang: myLang, listen_lang: myListenLang })); } catch (e) {} startPing(); };
   ws.onmessage = (evt) => { try { handleWSMessage(JSON.parse(evt.data)); } catch (e) { console.warn('ws parse', e); } };
   ws.onerror = () => callStatus.textContent = '⚠️ خطأ في الاتصال';
   ws.onclose = () => {
@@ -1232,16 +1235,14 @@ async function handleWSMessage(msg) {
   if (msg.type === 'joined') {
     hasJoinedOnce = true;
     callStatus.textContent = '✅ متصل';
-    if (msg.users && msg.users.length > 1) {
-      if (currentUser.uid === msg.users[0].name || myDisplayName() === msg.users[0].name) {
-        setTimeout(() => startVideoCall(true), 300);
-      }
+    if (callIsCaller && msg.users && msg.users.length > 1) {
+      setTimeout(() => startVideoCall(true), 300);
     }
     return;
   }
   if (msg.type === 'user_joined') {
     callStatus.textContent = '👋 انضم الصديق';
-    if (!pc) {
+    if (callIsCaller) {
       setTimeout(() => startVideoCall(true), 300);
     }
     return;
@@ -1255,7 +1256,7 @@ async function handleWSMessage(msg) {
     callTranslateBox.style.display = 'flex';
     callTransOriginal.textContent = msg.original;
     callTransTranslated.textContent = msg.translated;
-    speak(msg.translated, myLang);
+    speak(msg.translated, msg.target_lang || myListenLang);
     return;
   }
 }
@@ -1323,7 +1324,8 @@ async function startVideoCall(isCaller = false) {
     ws.send(JSON.stringify({ type: 'rtc-offer', offer: offer })); callStatus.textContent = '📡 جاري طلب الاتصال...';
   }
 }
-async function startCall(roomCode, friend) {
+async function startCall(roomCode, friend, isCaller = false) {
+  callIsCaller = isCaller;
   currentRoomCode = String(roomCode).toUpperCase();
   myLang = langA.value || 'ar';
   shouldReconnect = true; hasJoinedOnce = false;
@@ -1335,12 +1337,12 @@ async function startCall(roomCode, friend) {
   callTranslateBox.style.display = 'none';
   callRemoteVideo.srcObject = null;
   isCallTranslating = false; callTransBtn.classList.remove('active');
-  // Populate call languages
   if (!_chLangPopulated) {
     callLangSelect.innerHTML = '';
     CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; callLangSelect.appendChild(o); });
   }
   callLangSelect.value = myLang;
+  myListenLang = callLangSelect.value;
   connectWS(currentRoomCode);
 }
 function endCall() {
@@ -1370,9 +1372,9 @@ callCamBtn.addEventListener('click', () => {
   callCamBtn.classList.toggle('off', !isCameraOn);
 });
 callLangSelect.addEventListener('change', () => {
-  myLang = callLangSelect.value;
+  myListenLang = callLangSelect.value;
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'change_lang', lang: myLang }));
+    ws.send(JSON.stringify({ type: 'change_lang', lang: myLang, listen_lang: myListenLang }));
   }
 });
 callTransBtn.addEventListener('click', () => {
@@ -1404,7 +1406,7 @@ async function startCallTranslation() {
         const blob = new Blob(chunks, { type: mimeType });
         const formData = new FormData();
         formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', myLang);
+        formData.append('target_lang', myListenLang);
         formData.append('language', myLang);
         formData.append('duration_ms', String(durationMs));
         try {
