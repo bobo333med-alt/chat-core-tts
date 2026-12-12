@@ -21,8 +21,8 @@ logger = logging.getLogger("chat-core")
 # تم تصحيح أسماء نماذج Groq هنا
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["llama-3.3-70b-versatile", "llama3-70b-8192"]
-GROQ_FAST_MODEL = "llama3-8b-8192"
+GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 
 class RoomManager:
     def __init__(self):
@@ -73,7 +73,7 @@ class RoomManager:
         async with self.lock:
             if code not in self.rooms:
                 return []
-            return [{"name": u["name"], "lang": u.get("listen_lang", u["lang"])} for u in self.rooms[code]["users"].values()]
+            return [{"name": u["name"], "lang": u.get("lang", "ar"), "listen_lang": u.get("listen_lang", u.get("lang", "ar"))} for u in self.rooms[code]["users"].values()]
 
     async def get_history(self, code):
         async with self.lock:
@@ -198,8 +198,8 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
             return out
         return text
     except Exception as e:
-        logger.error(f"Translation error: {e}")
-        return text
+        logger.exception("Translation error")
+        raise HTTPException(status_code=502, detail="تعذر إتمام الترجمة من خدمة Groq. تحقق من المفتاح والحدود والنماذج.") from e
 
 HALLUCINATION_BLACKLIST = [
     "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية", 
@@ -220,7 +220,7 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms < 1000: return True, "too_short"
+    if duration_ms and duration_ms < 250: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
@@ -299,12 +299,23 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         result = await _run_whisper_verbose(temp_path, language)
         reject, reason = _should_reject(result, duration_ms)
         if reject: return {"original": "", "translated": "", "reason": reason}
-        original = result.get("text", "").strip()
+        original = (result.get("text") or "").strip()
+        detected = (result.get("language") or "").strip().lower()
+        language_codes = {
+            "arabic": "ar", "french": "fr", "english": "en", "german": "de",
+            "turkish": "tr", "italian": "it", "spanish": "es", "portuguese": "pt",
+            "chinese": "zh", "russian": "ru", "dutch": "nl", "norwegian": "no"
+        }
+        source_lang = language or language_codes.get(detected, detected or "ar")
         translated = original
-        if target_lang and target_lang != (language or "ar"):
-            translated = await translate_text(original, language or "ar", target_lang)
-        return {"original": original, "translated": translated, "reason": "ok"}
-    except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
+        if target_lang and target_lang != source_lang:
+            translated = await translate_text(original, source_lang, target_lang)
+        return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Transcribe endpoint failed")
+        raise HTTPException(500, detail=f"Transcribe Error: {e}")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
@@ -323,7 +334,7 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
             await websocket.send_json({"type": "error", "message": "Room full"}); await websocket.close(); return
         joined = True
         await websocket.send_json({"type": "joined", "users": await room_manager.get_users_list(room_code), "history": await room_manager.get_history(room_code)})
-        await room_manager.broadcast(room_code, {"type": "user_joined", "name": my_name}, exclude=websocket)
+        await room_manager.broadcast(room_code, {"type": "user_joined", "name": my_name, "lang": my_lang, "listen_lang": my_listen_lang}, exclude=websocket)
         while True:
             msg = await websocket.receive_json()
             mtype = msg.get("type")
