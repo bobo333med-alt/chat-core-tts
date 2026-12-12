@@ -245,6 +245,7 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 .call-btn.translate { background: #10b981; }
 .call-btn.translate.active { background: #f59e0b; }
 #callStatus { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 5px 15px; border-radius: 20px; font-size: 13px; color: #fff; z-index: 20; text-align: center; width: max-content; max-width: 90%; }
+#callLangSelect { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.7); backdrop-filter: blur(10px); color: #fff; border: 1px solid rgba(255,255,255,0.3); padding: 5px 15px; border-radius: 20px; font-size: 13px; outline: none; z-index: 20; text-align: center; width: max-content; max-width: 90%; }
 #callTranslateBox { position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 400px; background: rgba(0,0,0,0.7); backdrop-filter: blur(10px); border-radius: 15px; padding: 10px; z-index: 15; display: none; flex-direction: column; gap: 5px; }
 #callTransOriginal { font-size: 13px; color: #ccc; direction: auto; }
 #callTransTranslated { font-size: 15px; color: #00f0ff; font-weight: bold; direction: auto; }
@@ -325,6 +326,7 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
   <video id="callRemoteVideo" autoplay playsinline></video>
   <video id="callLocalVideo" autoplay playsinline muted></video>
   <div id="callStatus">⏳ جاري الاتصال...</div>
+  <select id="callLangSelect" class="lang-select"></select>
   <div id="callTranslateBox">
     <div id="callTransOriginal"></div>
     <div id="callTransTranslated"></div>
@@ -501,7 +503,6 @@ const BASE_SERVER_URL = "https://chat-core-tts.onrender.com";
 const SERVER_URL = BASE_SERVER_URL + "/chat";
 const TTS_URL = BASE_SERVER_URL + "/tts";
 const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
-const ROOM_CREATE_URL = BASE_SERVER_URL + "/rooms/create";
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
@@ -539,6 +540,7 @@ const voiceSelect = $('voiceSelect');
 const callOverlay = $('callOverlay'), callRemoteVideo = $('callRemoteVideo'), callLocalVideo = $('callLocalVideo');
 const callMicBtn = $('callMicBtn'), callCamBtn = $('callCamBtn'), callEndBtn = $('callEndBtn'), callStatus = $('callStatus'), callTransBtn = $('callTransBtn');
 const callTranslateBox = $('callTranslateBox'), callTransOriginal = $('callTransOriginal'), callTransTranslated = $('callTransTranslated');
+const callLangSelect = $('callLangSelect');
 
 $('btnLogout').addEventListener('click', logoutUser);
 
@@ -1333,6 +1335,12 @@ async function startCall(roomCode, friend) {
   callTranslateBox.style.display = 'none';
   callRemoteVideo.srcObject = null;
   isCallTranslating = false; callTransBtn.classList.remove('active');
+  // Populate call languages
+  if (!_chLangPopulated) {
+    callLangSelect.innerHTML = '';
+    CHAT_LANGS.forEach(([v, label]) => { const o = document.createElement('option'); o.value = v; o.textContent = label; callLangSelect.appendChild(o); });
+  }
+  callLangSelect.value = myLang;
   connectWS(currentRoomCode);
 }
 function endCall() {
@@ -1360,6 +1368,12 @@ callCamBtn.addEventListener('click', () => {
   isCameraOn = !isCameraOn;
   if (localStream) { const t = localStream.getVideoTracks()[0]; if(t) t.enabled = isCameraOn; }
   callCamBtn.classList.toggle('off', !isCameraOn);
+});
+callLangSelect.addEventListener('change', () => {
+  myLang = callLangSelect.value;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'change_lang', lang: myLang }));
+  }
 });
 callTransBtn.addEventListener('click', () => {
   if (isCallTranslating) stopCallTranslation();
