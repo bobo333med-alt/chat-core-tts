@@ -14,19 +14,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 from openai import AsyncOpenAI
-from livekit import api
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("chat-core")
 
-LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cloud")
-LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
-LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
-
+# تم تصحيح أسماء نماذج Groq هنا
 GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
-GROQ_FAST_MODEL = "openai/gpt-oss-20b"
+GROQ_TEXT_MODELS = ["llama-3.3-70b-versatile", "llama3-70b-8192"]
+GROQ_FAST_MODEL = "llama3-8b-8192"
 
 class RoomManager:
     def __init__(self):
@@ -105,8 +101,6 @@ room_manager = RoomManager()
 
 @asynccontextmanager
 async def lifespan(app):
-    if not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
-        logger.error("⚠️ LiveKit keys missing!")
     if not GROQ_KEYS:
         logger.error("⚠️ GROQ_API_KEYS empty!")
     else:
@@ -138,10 +132,6 @@ class ChatRequest(BaseModel):
     is_vision: bool = False
     is_translation: bool = False
     session_id: Optional[str] = None
-
-class MeetingTokenRequest(BaseModel):
-    room_name: str
-    participant_name: str
 
 class TTSRequest(BaseModel):
     text: str
@@ -200,14 +190,15 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
                 {"role": "system", "content": f"Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Output ONLY the translation."},
                 {"role": "user", "content": text},
             ],
-            models=[GROQ_FAST_MODEL, "openai/gpt-oss-120b"], temperature=0.0, max_tokens=800, timeout=20.0
+            models=[GROQ_FAST_MODEL, GROQ_TEXT_MODELS[0]], temperature=0.0, max_tokens=800, timeout=20.0
         )
         out = (result or "").strip().strip('"').strip("'")
         if out:
             _trans_cache[k] = (out, time.time())
             return out
         return text
-    except Exception:
+    except Exception as e:
+        logger.error(f"Translation error: {e}")
         return text
 
 HALLUCINATION_BLACKLIST = [
@@ -274,16 +265,6 @@ async def health_groq():
         await call_groq([{"role": "user", "content": "ping"}], [GROQ_FAST_MODEL], temperature=0.0, max_tokens=5, timeout=10.0)
         return {"status": "ok"}
     except Exception as e: return {"status": "error", "detail": str(e)}
-
-@app.post("/rooms/create")
-async def create_room_endpoint(): return {"code": await room_manager.create_room()}
-
-@app.post("/get-token")
-async def get_token_endpoint(req: MeetingTokenRequest):
-    if not LIVEKIT_API_KEY: raise HTTPException(500, detail="LiveKit keys missing")
-    uid = f"{req.participant_name}#{secrets.token_hex(3)}"
-    token = api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET).with_identity(uid).with_name(req.participant_name).with_grants(api.VideoGrants(room_join=True, room=req.room_name, can_publish=True, can_subscribe=True))
-    return {"token": token.to_jwt(), "url": LIVEKIT_URL}
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
