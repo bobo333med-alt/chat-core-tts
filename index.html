@@ -6,6 +6,8 @@
 <title>Chat-Core - Translator</title>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
 <style>
 :root {
   --glass-bg: rgba(255, 255, 255, 0.05);
@@ -229,6 +231,8 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
 #chInput { border-radius: 20px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); color: #fff; padding: 12px 15px; }
 #chSend { background: linear-gradient(135deg, #4568dc, #b06ab3); border-radius: 50%; width: 46px; height: 46px; box-shadow: 0 4px 15px rgba(69,104,220,0.3); }
 #chMic { background: #10b981; border-radius: 50%; width: 46px; height: 46px; border: none; color: white; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(16,185,129,0.3); transition: 0.2s; }
+#chTranslateToggle { min-width:44px; height:44px; border:0; border-radius:12px; background:#475569; color:#fff; cursor:pointer; }
+#chTranslateToggle.active { background:#059669; box-shadow:0 0 0 2px rgba(16,185,129,.35); }
 #chMic.recording { background: #ef4444 !important; animation: pulse 0.8s infinite; box-shadow: 0 0 15px rgba(239,68,68,0.6); }
 #chBack { background: rgba(255,255,255,0.1); border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); padding: 8px 12px; }
 
@@ -321,7 +325,10 @@ button.btn { padding: 0; border: none; border-radius: 50%; font-weight: bold; wi
   <div id="chStatus" style="min-height:16px; font-size:12px; color:#fbbf24; width:100%; max-width:420px; text-align:center; font-weight:bold;"></div>
   <div style="display:flex; gap:10px; width:100%; max-width:420px; flex-shrink:0; padding-bottom:env(safe-area-inset-bottom);">
     <input type="text" id="chInput" maxlength="2000" style="flex:1;">
-    <button id="chMic" title="تسجيل صوتي">🎤</button>
+    <button id="chTranslateToggle" class="call-btn translate" type="button" title="تشغيل/إيقاف الترجمة" aria-pressed="false">🌐</button>
+    <button id="chAttach" type="button" title="إرسال صورة أو فيديو أو ملف" style="width:44px;height:44px;border:0;border-radius:12px;background:#475569;color:#fff;font-size:20px;">📎</button>
+    <input id="chFileInput" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods" multiple hidden>
+    <button id="chMic" title="ابدأ التسجيل ثم اضغط ثانية للإرسال">🎤</button>
     <button id="chSend">➤</button>
   </div>
 </div>
@@ -442,6 +449,7 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
+const firebaseStorage = firebase.storage();
 
 let isLoginMode = true, currentUser = null, currentAuthLang = 'ar';
 
@@ -952,6 +960,16 @@ const frT = k => (FR_TEXT[currentAuthLang] || FR_TEXT.en)[k];
 let db = null, friendsReady = false, friendsInitPromise = null, friendsUnsubs = [], myFriendCode = null;
 let friendsCache = [], requestsCache = [], currentInvite = null, lastFriendsError = null;
 let chatsByFriend = {}, chatOpenWith = null, chatUnsub = null, chatMsgsCache = [];
+let chatTranslationEnabled = false;
+let chatVoiceSendBusy = false;
+let pendingChatVoiceSegments = [];
+let chatContinuousStream = null;
+let chatContinuousRecorder = null;
+let chatContinuousChunks = [];
+let chatContinuousSendRequested = false;
+let seenIncomingVoiceIds = new Set();
+let chatSnapshotInitialized = false;
+const CHAT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const frMsgEl = $('frMsg');
 function setFrMsg(t) { frMsgEl.textContent = t || ''; }
 function myDisplayName() { return (currentUser && (currentUser.displayName || (currentUser.email || 'user').split('@')[0])) || 'User'; }
@@ -1127,7 +1145,7 @@ function populateChLang() {
 }
 async function openChat(friend) {
   if (!db || !currentUser || !friend) return;
-  chatOpenWith = friend; chatMsgsCache = []; populateChLang();
+  chatOpenWith = friend; chatMsgsCache = []; seenIncomingVoiceIds = new Set(); chatSnapshotInitialized = false; setChatTranslationEnabled(false); populateChLang();
   $('chName').textContent = friend.name || '?';
   
   if (myLangSel) myLangSel.value = myLang;
@@ -1147,10 +1165,12 @@ async function openChat(friend) {
   $('friendsOverlay').style.display = 'none';
   $('chatOverlay').style.display = 'flex';
   const chatId = [currentUser.uid, friend.uid].sort().join('_');
+  await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, friend.uid].sort() }, { merge: true });
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} }
   chatUnsub = db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'asc').limit(100)
     .onSnapshot(snap => {
       chatMsgsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!chatSnapshotInitialized) { chatMsgsCache.filter(m => m.type === 'voice').forEach(m => seenIncomingVoiceIds.add(m.id)); chatSnapshotInitialized = true; }
       renderChatMsgs(); $('chStatus').textContent = '';
       try { db.collection('chats').doc(chatId).set({ ['unread_' + currentUser.uid]: 0 }, { merge: true }); } catch (e) {}
     }, err => { $('chStatus').textContent = '⚠️ ' + (err.message || ''); });
@@ -1160,60 +1180,207 @@ function renderChatMsgs() {
   chatMsgsCache.forEach(m => {
     const mine = m.from === currentUser.uid;
     const div = document.createElement('div');
-    div.style.cssText = 'max-width:85%; padding:10px 14px; border-radius:16px; font-size:14px; line-height:1.5; word-wrap:break-word; border:1px solid rgba(255,255,255,0.1); ' +
-      (mine ? 'align-self:flex-end; background:linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(79, 70, 229, 0.9)); color:#fff; border-bottom-right-radius:4px;' : 'align-self:flex-start; background:rgba(255,255,255,0.1); color:#fff; border-bottom-left-radius:4px;');
-    let html = escapeHtml(m.text || '');
-    if (m.translated && m.translated !== m.text) html += '<br><span style="font-size:12px; opacity:0.75; font-style:italic; margin-top:4px; display:block;">↳ ' + escapeHtml(m.translated) + '</span>';
-    div.innerHTML = html; box.appendChild(div);
+    div.style.cssText = 'max-width:88%; padding:10px 14px; border-radius:16px; font-size:14px; line-height:1.5; overflow-wrap:anywhere; border:1px solid rgba(255,255,255,0.1); ' +
+      (mine ? 'align-self:flex-end; background:linear-gradient(135deg, rgba(99,102,241,.9), rgba(79,70,229,.9)); color:#fff; border-bottom-right-radius:4px;' : 'align-self:flex-start; background:rgba(255,255,255,.1); color:#fff; border-bottom-left-radius:4px;');
+    if (m.type === 'file' && m.fileUrl) {
+      const mime = String(m.contentType || '');
+      if (mime.startsWith('image/')) {
+        const img = document.createElement('img'); img.src = m.fileUrl; img.alt = m.fileName || 'Image';
+        img.loading = 'lazy'; img.style.cssText = 'display:block;max-width:min(240px,65vw);max-height:260px;border-radius:10px;object-fit:contain;';
+        img.addEventListener('click', () => window.open(m.fileUrl, '_blank', 'noopener'));
+        div.appendChild(img);
+      } else if (mime.startsWith('video/')) {
+        const video = document.createElement('video'); video.src = m.fileUrl; video.controls = true; video.playsInline = true;
+        video.style.cssText = 'display:block;max-width:min(260px,70vw);max-height:260px;border-radius:10px;'; div.appendChild(video);
+      }
+      const link = document.createElement('a'); link.href = m.fileUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.textContent = '📎 ' + (m.fileName || 'فتح الملف') + ' (' + formatFileSize(m.size || 0) + ')';
+      link.style.cssText = 'display:block;color:#bfdbfe;margin-top:7px;word-break:break-all;'; div.appendChild(link);
+    } else {
+      const textNode = document.createElement('div'); textNode.textContent = m.text || ''; textNode.style.whiteSpace = 'pre-wrap'; div.appendChild(textNode);
+      if (m.translated && m.translated !== m.text) {
+        const translated = document.createElement('div'); translated.textContent = '↳ ' + m.translated;
+        translated.style.cssText = 'font-size:12px;opacity:.82;font-style:italic;margin-top:5px;white-space:pre-wrap;'; div.appendChild(translated);
+      }
+      if (m.type === 'voice' && !mine && m.translated && !seenIncomingVoiceIds.has(m.id)) {
+        seenIncomingVoiceIds.add(m.id);
+        // النطق للرسائل الصوتية المترجمة فقط؛ لا نرسل ولا نشغّل التسجيل الأصلي.
+        setTimeout(() => { if (chatOpenWith && currentUser) speak(m.translated, m.targetLang || myLang); }, 80);
+      }
+    }
+    box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
 }
+function formatFileSize(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B','KB','MB','GB']; let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+async function setChatTranslationEnabled(enabled) {
+  const btn = $('chTranslateToggle');
+  if (enabled) {
+    if (!chatOpenWith || !currentUser) { if ($('chStatus')) $('chStatus').textContent = 'افتح محادثة صديق أولاً.'; return false; }
+    try {
+      if (!chatContinuousStream) chatContinuousStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      chatTranslationEnabled = true;
+      startChatContinuousSegment();
+      if (btn) { btn.classList.add('active'); btn.setAttribute('aria-pressed','true'); btn.title = 'الترجمة مستمرة — اضغط لإيقافها'; }
+      if ($('chMic')) { $('chMic').textContent = '📤'; $('chMic').title = 'إرسال المقطع الصوتي الحالي مترجماً؛ يستمر التسجيل بعد الإرسال'; }
+      $('chStatus').textContent = '🌐 الترجمة مستمرة. تحدث، ثم اضغط 📤 لإرسال كلامك مترجماً.';
+      return true;
+    } catch (e) {
+      chatTranslationEnabled = false;
+      if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); }
+      $('chStatus').textContent = '⚠️ لم أتمكن من تشغيل الميكروفون: ' + (e.message || e);
+      return false;
+    }
+  }
+  chatTranslationEnabled = false;
+  chatContinuousSendRequested = false;
+  if (chatContinuousRecorder && chatContinuousRecorder.state !== 'inactive') { try { chatContinuousRecorder.stop(); } catch (e) {} }
+  chatContinuousRecorder = null;
+  if (chatContinuousStream) { chatContinuousStream.getTracks().forEach(t => t.stop()); chatContinuousStream = null; }
+  chatContinuousChunks = [];
+  if (btn) { btn.classList.remove('active'); btn.setAttribute('aria-pressed','false'); btn.title = 'اضغط لتشغيل الترجمة المستمرة'; }
+  if ($('chMic')) { $('chMic').textContent = '🎤'; $('chMic').title = 'اضغط لبدء التسجيل ثم اضغط ثانية لإرساله'; }
+  if ($('chStatus')) $('chStatus').textContent = 'الترجمة متوقفة.';
+  return true;
+}
+function startChatContinuousSegment() {
+  if (!chatTranslationEnabled || !chatContinuousStream || chatContinuousRecorder) return;
+  const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!mimeType) { $('chStatus').textContent = '⚠️ صيغة التسجيل غير مدعومة في هذا المتصفح.'; setChatTranslationEnabled(false); return; }
+  chatContinuousChunks = []; chatContinuousSendRequested = false;
+  const recorder = new MediaRecorder(chatContinuousStream, { mimeType });
+  chatContinuousRecorder = recorder;
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chatContinuousChunks.push(e.data); };
+  recorder.onerror = e => { console.error('Continuous voice recorder error', e); $('chStatus').textContent = '⚠️ حدث خطأ أثناء التسجيل.'; };
+  recorder.onstop = () => {
+    const chunks = chatContinuousChunks.slice();
+    const shouldSend = chatContinuousSendRequested;
+    const type = recorder.mimeType || mimeType;
+    chatContinuousRecorder = null; chatContinuousChunks = []; chatContinuousSendRequested = false;
+    if (window._chatContinuousMaxTimer) { clearTimeout(window._chatContinuousMaxTimer); window._chatContinuousMaxTimer = null; }
+    if (chatTranslationEnabled && chatContinuousStream && chatContinuousStream.active) startChatContinuousSegment();
+    if (shouldSend && chunks.length) processChatVoiceSegment(new Blob(chunks, { type }));
+  };
+  recorder.start();
+  window._chatContinuousMaxTimer = setTimeout(() => { if (chatTranslationEnabled && chatContinuousRecorder === recorder && recorder.state === 'recording') sendChatContinuousSegment(); }, 120000);
+}
+async function processChatVoiceSegment(blob) {
+  if (chatVoiceSendBusy) { pendingChatVoiceSegments.push(blob); $('chStatus').textContent = '⏳ تم وضع المقطع في قائمة الإرسال.'; return; }
+  if (!blob || blob.size < 1200) { $('chStatus').textContent = 'لم يتم التقاط كلام واضح بعد.'; return; }
+  chatVoiceSendBusy = true; $('chStatus').textContent = '⏳ جارٍ تحويل كلامك وترجمته...';
+  try {
+    const formData = new FormData();
+    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+    formData.append('file', blob, 'friend-voice.' + ext);
+    formData.append('target_lang', $('chLang').value || 'en');
+    formData.append('language', '');
+    formData.append('duration_ms', '10000');
+    const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || ('HTTP ' + response.status));
+    const original = (data.original || '').trim(); const translated = (data.translated || '').trim();
+    if (!original) { $('chStatus').textContent = '⚠️ لم يتم التعرف على كلامك؛ حاول مجدداً.'; return; }
+    if (!translated) { $('chStatus').textContent = '⚠️ لم تكتمل الترجمة؛ لم يُرسل الصوت الأصلي.'; return; }
+    await sendChatMessage(original, translated, 'voice');
+  } catch (e) { $('chStatus').textContent = '⚠️ تعذر إرسال الترجمة: ' + (e.message || e); }
+  finally { chatVoiceSendBusy = false; const nextSegment = pendingChatVoiceSegments.shift(); if (nextSegment) processChatVoiceSegment(nextSegment); }
+}
+function sendChatContinuousSegment() {
+  if (!chatTranslationEnabled || !chatContinuousRecorder || chatContinuousRecorder.state !== 'recording') return;
+  chatContinuousSendRequested = true;
+  try { chatContinuousRecorder.stop(); $('chStatus').textContent = '📤 أُرسل المقطع للترجمة؛ يمكنك مواصلة الكلام.'; }
+  catch (e) { $('chStatus').textContent = '⚠️ تعذر إنهاء المقطع.'; }
+}
 
 // Updated to accept overrideText
-async function sendChatMessage(overrideText = null, overrideTranslated = null) {
-  const text = overrideText || ($('chInput').value || '').trim();
+async function translateFriendText(text, targetLang) {
+  const response = await fetch(BASE_SERVER_URL + '/translate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, source_lang: myLang || 'ar', target_lang: targetLang || 'en' })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.translated) throw new Error(data.detail || 'تعذرت الترجمة');
+  return data.translated;
+}
+async function sendChatMessage(overrideText = null, overrideTranslated = null, messageType = 'text') {
+  const text = (overrideText !== null ? String(overrideText) : ($('chInput').value || '')).trim();
   if (!text || !chatOpenWith || !db || !currentUser) return;
-  
-  if (!overrideText) $('chInput').value = '';
+  if (messageType === 'text') $('chInput').value = '';
   $('chStatus').textContent = '⏳ جاري الإرسال...';
-  
   const targetLang = $('chLang').value || 'en';
   let translated = overrideTranslated || '';
-  
-  if (!overrideTranslated && targetLang !== myLang) {
-    try {
-      const res = await fetch(SERVER_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: [
-          { role: 'system', content: 'Translate from ' + langNameFor(myLang) + ' to ' + langNameFor(targetLang) + '. Output ONLY the translation.' },
-          { role: 'user', content: text }
-        ], is_translation: true })
-      });
-      const data = await res.json(); translated = (data.reply || '').trim();
-    } catch (e) { translated = ''; }
+  if (chatTranslationEnabled && !translated && targetLang !== myLang) {
+    try { translated = await translateFriendText(text, targetLang); }
+    catch (e) { $('chStatus').textContent = '⚠️ فشلت الترجمة ولم يُرسل الصوت: ' + e.message; return; }
   }
   try {
     const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
+    await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
     const now = Date.now();
     await db.collection('chats').doc(chatId).collection('messages').add({
       from: currentUser.uid, fromName: myDisplayName(), text, translated,
-      fromLang: myLang, targetLang, createdAt: now
+      fromLang: myLang, targetLang, type: messageType, createdAt: now
     });
     await db.collection('chats').doc(chatId).set({
       participants: [currentUser.uid, chatOpenWith.uid].sort(),
-      lastMessage: text, lastAt: now,
-      ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
+      lastMessage: messageType === 'voice' ? '🎤 ' + (translated || text) : text,
+      lastAt: now, ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
     }, { merge: true });
     $('chStatus').textContent = '';
   } catch (e) { $('chStatus').textContent = '⚠️ فشل الإرسال: ' + (e.message || ''); }
 }
+async function uploadChatFiles(fileList) {
+  if (!chatOpenWith || !currentUser || !db) return;
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const chatId = [currentUser.uid, chatOpenWith.uid].sort().join('_');
+  await db.collection('chats').doc(chatId).set({ participants: [currentUser.uid, chatOpenWith.uid].sort() }, { merge: true });
+  for (const file of files) {
+    if (file.size > CHAT_FILE_MAX_BYTES) { $('chStatus').textContent = '⚠️ الحد الأقصى لكل ملف 50 ميغابايت: ' + file.name; continue; }
+    if (!(file.type.startsWith('image/') || file.type.startsWith('video/') || /^(application|text)\//.test(file.type) || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|odt|ods)$/i.test(file.name))) {
+      $('chStatus').textContent = '⚠️ نوع الملف غير مدعوم: ' + file.name; continue;
+    }
+    try {
+      $('chStatus').textContent = '⬆️ رفع ' + file.name + '...';
+      const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0,120) || 'file';
+      const path = 'chats/' + chatId + '/' + currentUser.uid + '/' + Date.now() + '_' + safeName;
+      const ref = firebaseStorage.ref().child(path);
+      const task = ref.put(file, { contentType: file.type || 'application/octet-stream', customMetadata: { ownerUid: currentUser.uid, chatId } });
+      await new Promise((resolve, reject) => task.on('state_changed', snap => {
+        const pct = Math.round(snap.bytesTransferred / snap.totalBytes * 100);
+        $('chStatus').textContent = '⬆️ ' + file.name + ' — ' + pct + '%';
+      }, reject, resolve));
+      const url = await ref.getDownloadURL(); const now = Date.now();
+      await db.collection('chats').doc(chatId).collection('messages').add({
+        from: currentUser.uid, fromName: myDisplayName(), type: 'file', fileUrl: url,
+        storagePath: path, fileName: file.name, contentType: file.type || 'application/octet-stream',
+        size: file.size, fromLang: myLang, createdAt: now
+      });
+      await db.collection('chats').doc(chatId).set({
+        participants: [currentUser.uid, chatOpenWith.uid].sort(), lastMessage: '📎 ' + file.name,
+        lastAt: now, ['unread_' + chatOpenWith.uid]: firebase.firestore.FieldValue.increment(1)
+      }, { merge: true });
+      $('chStatus').textContent = '✅ تم إرسال ' + file.name;
+    } catch (e) { console.error('File upload failed', e); $('chStatus').textContent = '⚠️ فشل رفع الملف: ' + (e.message || e); }
+  }
+}
 
 if ($('chBack')) $('chBack').addEventListener('click', () => {
   $('chatOverlay').style.display = 'none';
+  setChatTranslationEnabled(false);
   $('friendsOverlay').style.display = 'flex';
   if (chatUnsub) { try { chatUnsub(); } catch (e) {} chatUnsub = null; }
   chatOpenWith = null;
 });
 if ($('chSend')) $('chSend').addEventListener('click', () => sendChatMessage());
+if ($('chTranslateToggle')) $('chTranslateToggle').addEventListener('click', () => { if (chatTranslationEnabled) setChatTranslationEnabled(false); else setChatTranslationEnabled(true); });
+if ($('chAttach')) $('chAttach').addEventListener('click', () => $('chFileInput').click());
+if ($('chFileInput')) $('chFileInput').addEventListener('change', e => { uploadChatFiles(e.target.files); e.target.value = ''; });
 if ($('chInput')) $('chInput').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); }
 });
@@ -1221,6 +1388,7 @@ if ($('chInput')) $('chInput').addEventListener('keydown', e => {
 // Chat Voice Recording
 if ($('chMic')) {
   $('chMic').addEventListener('click', async () => {
+    if (chatTranslationEnabled) { sendChatContinuousSegment(); return; }
     if (chatMicRecorder && chatMicRecorder.state === 'recording') {
       chatMicRecorder.stop();
       $('chMic').classList.remove('recording');
@@ -1237,7 +1405,7 @@ if ($('chMic')) {
       chatMicRecorder.onstop = async () => {
         chatMicStream.getTracks().forEach(t => t.stop());
         const durationMs = Date.now() - chatMicStartTime;
-        if (durationMs < 800) {
+        if (durationMs < 500) {
            $('chStatus').textContent = '⚠️ التسجيل قصير جداً.';
            return;
         }
@@ -1246,7 +1414,7 @@ if ($('chMic')) {
         const formData = new FormData();
         formData.append('file', blob, 'audio.webm');
         formData.append('target_lang', targetLang);
-        formData.append('language', myLang);
+        formData.append('language', chatTranslationEnabled ? '' : myLang);
         formData.append('duration_ms', String(durationMs));
         
         try {
@@ -1254,7 +1422,10 @@ if ($('chMic')) {
           if (res.ok) {
             const data = await res.json();
             if (data.original && data.original.length > 1) {
-              await sendChatMessage(data.original, data.translated);
+              const voiceText = chatTranslationEnabled ? data.original : data.original;
+              const voiceTranslation = chatTranslationEnabled ? data.translated : '';
+              if (chatTranslationEnabled && !voiceTranslation) { $('chStatus').textContent = '⚠️ لم نحصل على ترجمة؛ لم يتم إرسال الصوت الأصلي.'; return; }
+              await sendChatMessage(voiceText, voiceTranslation, 'voice');
             } else {
               $('chStatus').textContent = '⚠️ لم يتم التعرف على كلام.';
             }
@@ -1544,27 +1715,35 @@ async function startRemoteAudioCapture() {
   const audioTracks = remoteAudioStream.getAudioTracks().filter(t => t.readyState === 'live');
   if (!audioTracks.length) throw new Error('لم يصل مسار صوت الطرف الآخر');
   const incomingAudio = new MediaStream(audioTracks);
-  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-    ? 'audio/webm;codecs=opus'
-    : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+  const mimeType = ['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t => MediaRecorder.isTypeSupported(t));
   if (!mimeType) throw new Error('المتصفح لا يدعم تسجيل الصوت الوارد');
-
-  audioRecorder = new MediaRecorder(incomingAudio, { mimeType });
-  audioRecorder.ondataavailable = event => {
-    if (!event.data || event.data.size < 1000 || !isCallTranslating) return;
-    const blob = event.data;
-    // تسلسل الطلبات حتى لا تتداخل الترجمات أو تتبدل نتائجها.
-    callTranslationQueue = callTranslationQueue.then(() => transcribeRemoteChunk(blob)).catch(err => {
-      console.warn('Remote translation chunk failed:', err);
-      if (isCallTranslating) callStatus.textContent = '⚠️ تعذر ترجمة مقطع صوتي؛ جارٍ متابعة المكالمة';
-    });
+  let stopped = false;
+  const recordSegment = () => {
+    if (!isCallTranslating || stopped || !remoteAudioStream) return;
+    const rec = new MediaRecorder(incomingAudio, { mimeType }); audioRecorder = rec;
+    const chunks = []; const segmentStarted = Date.now();
+    rec.ondataavailable = e => { if (e.data && e.data.size > 1000) chunks.push(e.data); };
+    rec.onerror = e => console.warn('Remote recorder error', e);
+    rec.onstop = () => {
+      if (audioRecorder === rec) audioRecorder = null;
+      const duration = Date.now() - segmentStarted;
+      if (chunks.length && duration >= 1500 && isCallTranslating) {
+        const blob = new Blob(chunks, { type: mimeType });
+        callTranslationQueue = callTranslationQueue.then(() => transcribeRemoteChunk(blob, duration)).catch(err => {
+          console.warn('Remote translation failed', err);
+          if (isCallTranslating) callStatus.textContent = '⚠️ تعذرت ترجمة مقطع؛ تستمر المكالمة';
+        });
+      }
+      if (isCallTranslating && !stopped) recordSegment();
+    };
+    rec.start();
+    window._callTranslationSegmentTimer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 12000);
   };
-  audioRecorder.onerror = event => console.warn('Remote audio recorder error:', event);
-  audioRecorder.onstop = () => { audioRecorder = null; };
-  audioRecorder.start(15000); // إرسال مقطع كل 15 ثانية طوال تفعيل الزر
+  recordSegment();
+  window._stopRemoteCapture = () => { stopped = true; if (window._callTranslationSegmentTimer) clearTimeout(window._callTranslationSegmentTimer); };
 }
 
-async function transcribeRemoteChunk(blob) {
+async function transcribeRemoteChunk(blob, durationMs = 12000) {
   if (!isCallTranslating) return;
   const formData = new FormData();
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
@@ -1574,13 +1753,13 @@ async function transcribeRemoteChunk(blob) {
   // اترك لغة المصدر فارغة كي يكتشف Whisper لغة الطرف الآخر تلقائياً.
   formData.append('target_lang', myListenLang);
   formData.append('language', '');
-  formData.append('duration_ms', '15000');
+  formData.append('duration_ms', String(durationMs));
   const response = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
   if (!response.ok) throw new Error('transcribe HTTP ' + response.status);
   const data = await response.json();
   if (!isCallTranslating || !data.original || data.original.length < 2) return;
   const translated = (data.translated || '').trim();
-  if (!translated || translated === data.original.trim()) {
+  if (!translated) {
     callStatus.textContent = '⚠️ وصل الكلام لكن لم تنتج ترجمة؛ تحقق من لغة الطرف الآخر ومفتاح Groq';
     return;
   }
@@ -1592,9 +1771,9 @@ async function transcribeRemoteChunk(blob) {
 function stopCallTranslation() {
   if (!isCallTranslating) return;
   isCallTranslating = false;
-  if (audioRecorder && audioRecorder.state !== 'inactive') {
-    try { audioRecorder.stop(); } catch (e) {}
-  }
+  if (window._stopRemoteCapture) { try { window._stopRemoteCapture(); } catch (e) {} window._stopRemoteCapture = null; }
+  if (window._callTranslationSegmentTimer) { clearTimeout(window._callTranslationSegmentTimer); window._callTranslationSegmentTimer = null; }
+  if (audioRecorder && audioRecorder.state !== 'inactive') { try { audioRecorder.stop(); } catch (e) {} }
   audioRecorder = null;
   callRemoteVideo.muted = false; // الرجوع لصوت الهاتف الأصلي
   callTransBtn.classList.remove('active');
