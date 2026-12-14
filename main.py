@@ -139,6 +139,11 @@ class TTSRequest(BaseModel):
     voice: str = "woman"
     session_id: Optional[str] = None
 
+class TranslateRequest(BaseModel):
+    text: str
+    source_lang: str = "ar"
+    target_lang: str = "en"
+
 _groq_idx = {"i": 0}
 def next_groq_key():
     if not GROQ_KEYS: raise HTTPException(503, detail="لا يوجد مفتاح Groq.")
@@ -222,7 +227,7 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms < 1000: return True, "too_short"
+    if duration_ms and duration_ms < 500: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
@@ -268,6 +273,19 @@ async def health_groq():
         return {"status": "ok"}
     except Exception as e: return {"status": "error", "detail": str(e)}
 
+@app.post("/translate")
+async def translate_endpoint(req: TranslateRequest):
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(400, detail="النص فارغ")
+    if len(text) > 5000:
+        raise HTTPException(413, detail="النص يتجاوز الحد المسموح")
+    source = (req.source_lang or "ar").lower()
+    target = (req.target_lang or "en").lower()
+    translated = await translate_text(text, source, target)
+    return {"translated": translated, "source_lang": source, "target_lang": target}
+
+
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
     if not req.messages: raise HTTPException(400, detail="messages فارغة")
@@ -292,8 +310,12 @@ async def tts_endpoint(req: TTSRequest):
 
 @app.post("/transcribe")
 async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
-    contents = await file.read()
+    contents = await file.read(25 * 1024 * 1024 + 1)
+    if len(contents) > 25 * 1024 * 1024:
+        raise HTTPException(413, detail="حجم الملف الصوتي يتجاوز 25 ميغابايت")
     if len(contents) < 1000: return {"original": "", "translated": "", "reason": "too_small"}
+    if file.content_type and not (file.content_type.startswith("audio/") or file.content_type in ("video/webm", "video/mp4", "application/octet-stream")):
+        raise HTTPException(415, detail="نوع الملف ليس صوتياً مدعوماً")
     suffix = os.path.splitext(file.filename or "")[1] or ".webm"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         temp_path = tmp.name; tmp.write(contents)
@@ -320,7 +342,11 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
     except HTTPException:
         raise
-    except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Transcription failed")
+        raise HTTPException(502, detail="تعذر التعرف على الصوت؛ تحقق من خدمة الصوت ومفتاح Groq.") from e
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
