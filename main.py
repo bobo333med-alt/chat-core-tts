@@ -256,11 +256,11 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms < 1000: return True, "too_short"
+    if duration_ms and duration_ms < 400: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
-    if no_speech > 0.4: return True, "no_speech"
+    if no_speech > 0.6: return True, "no_speech"
     return False, "ok"
 
 TTS_VOICES = {
@@ -331,7 +331,7 @@ async def tts_endpoint(req: TTSRequest):
 @app.post("/transcribe")
 async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
     contents = await file.read()
-    if len(contents) < 1000: return {"original": "", "translated": "", "reason": "too_small"}
+    if len(contents) < 256: return {"original": "", "translated": "", "reason": "too_small"}
     suffix = os.path.splitext(file.filename or "")[1] or ".webm"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         temp_path = tmp.name; tmp.write(contents)
@@ -339,11 +339,22 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         result = await _run_whisper_verbose(temp_path, language)
         reject, reason = _should_reject(result, duration_ms)
         if reject: return {"original": "", "translated": "", "reason": reason}
-        original = result.get("text", "").strip()
+        original = (result.get("text") or "").strip()
+        detected = (result.get("language") or language or "ar").strip().lower()
+        language_aliases = {
+            "arabic": "ar", "english": "en", "french": "fr", "german": "de",
+            "turkish": "tr", "italian": "it", "chinese": "zh", "russian": "ru",
+            "spanish": "es", "portuguese": "pt", "dutch": "nl", "norwegian": "no",
+            "japanese": "ja", "korean": "ko", "hindi": "hi", "indonesian": "id",
+            "ukrainian": "uk", "polish": "pl", "swedish": "sv", "danish": "da",
+            "finnish": "fi", "greek": "el", "hebrew": "he", "persian": "fa",
+            "urdu": "ur", "vietnamese": "vi", "thai": "th", "malay": "ms"
+        }
+        source_lang = language_aliases.get(detected, detected)
         translated = original
-        if target_lang and target_lang != (language or "ar"):
-            translated = await translate_text(original, language or "ar", target_lang)
-        return {"original": original, "translated": translated, "reason": "ok"}
+        if target_lang and target_lang != source_lang:
+            translated = await translate_text(original, source_lang, target_lang)
+        return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
     except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
