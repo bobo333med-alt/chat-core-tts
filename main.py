@@ -116,9 +116,13 @@ async def lifespan(app):
     else:
         logger.info(f"✅ {len(OPENROUTER_API_KEYS)} OpenRouter key(s) loaded.")
     if not GROQ_KEYS:
-        logger.error("⚠️ GROQ_API_KEYS empty! Whisper will fail.")
+        logger.error("⚠️ GROQ_API_KEYS empty! Primary Whisper provider unavailable.")
     else:
         logger.info(f"✅ {len(GROQ_KEYS)} Groq key(s) loaded.")
+    if os.environ.get("DEEPGRAM_API_KEY", "").strip():
+        logger.info("✅ Deepgram quota fallback configured.")
+    else:
+        logger.warning("⚠️ DEEPGRAM_API_KEY missing; no STT quota fallback.")
     yield
 
 app = FastAPI(title="Chat-Core API", version="21.6", lifespan=lifespan)
@@ -402,7 +406,12 @@ async def synthesize_tts(text: str, lang: str, voice: str) -> bytes:
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "openrouter_keys": len(OPENROUTER_API_KEYS), "groq_keys": len(GROQ_KEYS)}
+    return {
+        "ok": True,
+        "openrouter_keys": len(OPENROUTER_API_KEYS),
+        "groq_keys": len(GROQ_KEYS),
+        "deepgram_fallback_configured": bool(os.environ.get("DEEPGRAM_API_KEY", "").strip()),
+    }
 
 @app.post("/rooms/create")
 async def create_room_endpoint():
@@ -464,7 +473,11 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         if target_lang and target_lang != source_lang:
             translated = await translate_text(original, source_lang, target_lang)
         return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
-    except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Unexpected transcription failure")
+        raise HTTPException(503, detail="حدث خطأ أثناء تحويل الصوت إلى نص.")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
