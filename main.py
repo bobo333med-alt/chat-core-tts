@@ -23,6 +23,16 @@ LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cl
 LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
+OPENROUTER_API_KEYS = [k.strip() for k in os.environ.get("OPENROUTER_API_KEYS", "").split(",") if k.strip()]
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+OPENROUTER_CHAT_MODELS = ["openai/gpt-oss-120b", "qwen/qwen-2.5-72b-instruct"]
+
+GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
+GROQ_BASE = "https://api.groq.com/openai/v1"
+GROQ_WHISPER_MODEL = "whisper-large-v3"
+# الأسماء الصحيحة الحالية (llama القديمة أُوقفت في 2026)
+GROQ_CHAT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+
 class RoomManager:
     def __init__(self):
         self.rooms = {}
@@ -101,24 +111,22 @@ room_manager = RoomManager()
 async def lifespan(app):
     if not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
         logger.error("⚠️ LiveKit keys missing!")
+    if not OPENROUTER_API_KEYS:
+        logger.warning("⚠️ OPENROUTER_API_KEYS empty! Will use Groq only.")
+    else:
+        logger.info(f"✅ {len(OPENROUTER_API_KEYS)} OpenRouter key(s) loaded.")
     if not GROQ_KEYS:
-        logger.error("⚠️ GROQ_API_KEYS empty!")
+        logger.error("⚠️ GROQ_API_KEYS empty! Whisper will fail.")
     else:
         logger.info(f"✅ {len(GROQ_KEYS)} Groq key(s) loaded.")
     yield
 
-app = FastAPI(title="Chat-Core API", version="21.2 Ultra", lifespan=lifespan)
+app = FastAPI(title="Chat-Core API", version="21.5", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
-GROQ_BASE = "https://api.groq.com/openai/v1"
-
-# النماذج الجديدة المعتمدة
-GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
-GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 
 _sessions: Dict[str, dict] = {}
 SESSION_MAX_MSGS = 16
+_api_key_idx = {"i": 0}
 
 def append_session(sid, user_text, reply):
     if not sid: return
@@ -150,37 +158,53 @@ class TTSRequest(BaseModel):
     voice: str = "woman"
     session_id: Optional[str] = None
 
-_groq_idx = {"i": 0}
-def next_groq_key():
-    if not GROQ_KEYS: raise HTTPException(503, detail="لا يوجد مفتاح Groq.")
-    k = GROQ_KEYS[_groq_idx["i"] % len(GROQ_KEYS)]
-    _groq_idx["i"] += 1
+def get_next_key(keys_list):
+    if not keys_list: raise HTTPException(503, detail="No API keys available.")
+    k = keys_list[_api_key_idx["i"] % len(keys_list)]
+    _api_key_idx["i"] += 1
     return k
 
-def _classify_groq_error(e: Exception) -> Tuple[int, str]:
-    status = getattr(e, "status_code", None)
-    msg = str(e)
-    if status == 401 or "invalid_api_key" in msg: return 401, "مفتاح Groq غير صالح."
-    if status == 429 or "rate_limit" in msg: return 429, "تجاوز حد Groq مؤقتاً."
-    return 502, f"خطأ Groq: {msg[:200]}"
+async def call_llm(messages, temperature=0.7, max_tokens=2000, timeout=30.0):
+    errors = []
 
-async def call_groq(messages, models, temperature=0.7, max_tokens=2000, timeout=30.0):
-    last_err = "no model tried"
-    if not GROQ_KEYS: raise HTTPException(503, detail="No GROQ_KEYS.")
-    for model in models:
-        key = next_groq_key()
-        client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=timeout)
-        try:
-            r = await client.chat.completions.create(model=model, messages=messages, temperature=temperature, max_tokens=max_tokens)
-            return r.choices[0].message.content
-        except Exception as e:
-            last_err = str(e)
-            if "rate_limit" in last_err or "429" in last_err: await asyncio.sleep(0.8)
-            continue
-    raise HTTPException(*_classify_groq_error(Exception(last_err)))
+    # 1. OpenRouter أولاً
+    if OPENROUTER_API_KEYS:
+        for model in OPENROUTER_CHAT_MODELS:
+            key = get_next_key(OPENROUTER_API_KEYS)
+            client = AsyncOpenAI(
+                base_url=OPENROUTER_BASE,
+                api_key=key,
+                timeout=timeout,
+                default_headers={
+                    "HTTP-Referer": "https://chat-core-tts.onrender.com",
+                    "X-Title": "Chat-Core"
+                }
+            )
+            try:
+                r = await client.chat.completions.create(model=model, messages=messages, temperature=temperature, max_tokens=max_tokens)
+                return r.choices[0].message.content
+            except Exception as e:
+                errors.append(f"OpenRouter[{model}]: {e}")
+                if "429" in str(e) or "rate_limit" in str(e): await asyncio.sleep(0.8)
+                continue
+
+    # 2. Fallback Groq (أسماء صحيحة حالية)
+    if GROQ_KEYS:
+        for model in GROQ_CHAT_MODELS:
+            key = get_next_key(GROQ_KEYS)
+            client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=timeout)
+            try:
+                r = await client.chat.completions.create(model=model, messages=messages, temperature=temperature, max_tokens=max_tokens)
+                return r.choices[0].message.content
+            except Exception as e:
+                errors.append(f"Groq[{model}]: {e}")
+                if "429" in str(e) or "rate_limit" in str(e): await asyncio.sleep(0.8)
+                continue
+
+    raise HTTPException(503, detail="LLM Error: " + " | ".join(errors))
 
 async def smart_chat(messages, is_vision, temperature, max_tokens):
-    return await call_groq(messages, GROQ_TEXT_MODELS, temperature, max_tokens)
+    return await call_llm(messages, temperature, max_tokens)
 
 LANG_NAMES = {"ar": "Arabic", "fr": "French", "en": "English", "de": "German", "tr": "Turkish", "it": "Italian", "zh": "Chinese", "ru": "Russian", "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "no": "Norwegian"}
 
@@ -196,12 +220,12 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
     item = _trans_cache.get(k)
     if item and time.time() - item[1] < CACHE_TTL: return item[0]
     try:
-        result = await call_groq(
+        result = await call_llm(
             messages=[
                 {"role": "system", "content": f"Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Output ONLY the translation."},
                 {"role": "user", "content": text},
             ],
-            models=[GROQ_FAST_MODEL, "openai/gpt-oss-120b"], temperature=0.0, max_tokens=800, timeout=20.0
+            temperature=0.0, max_tokens=800, timeout=20.0
         )
         out = (result or "").strip().strip('"').strip("'")
         if out:
@@ -212,16 +236,18 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
         return text
 
 HALLUCINATION_BLACKLIST = [
-    "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية", 
+    "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية",
     "الموضوعات في الوصف", "اشتركوا في القناة", "شكراً لكم", "شكرا لكم",
     "Thank you for watching", "Subscribe to", "Amara.org", "ترجمة"
 ]
 
 async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
-    key = next_groq_key()
+    if not GROQ_KEYS:
+        raise HTTPException(503, detail="Groq keys required for audio transcription.")
+    key = get_next_key(GROQ_KEYS)
     client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=120.0)
     with open(temp_path, "rb") as af:
-        kwargs = {"model": "whisper-large-v3", "file": af, "temperature": 0.0, "response_format": "verbose_json"}
+        kwargs = {"model": GROQ_WHISPER_MODEL, "file": af, "temperature": 0.0, "response_format": "verbose_json"}
         if language and language in LANG_NAMES:
             kwargs["language"] = language
         resp = await client.audio.transcriptions.create(**kwargs)
@@ -266,18 +292,12 @@ async def synthesize_tts(text: str, lang: str, voice: str) -> bytes:
     return bytes(buf)
 
 @app.get("/health")
-async def health(): return {"ok": True, "keys": len(GROQ_KEYS)}
-
-@app.get("/health/groq")
-async def health_groq():
-    if not GROQ_KEYS: return {"status": "missing"}
-    try:
-        await call_groq([{"role": "user", "content": "ping"}], [GROQ_FAST_MODEL], temperature=0.0, max_tokens=5, timeout=10.0)
-        return {"status": "ok"}
-    except Exception as e: return {"status": "error", "detail": str(e)}
+async def health():
+    return {"ok": True, "openrouter_keys": len(OPENROUTER_API_KEYS), "groq_keys": len(GROQ_KEYS)}
 
 @app.post("/rooms/create")
-async def create_room_endpoint(): return {"code": await room_manager.create_room()}
+async def create_room_endpoint():
+    return {"code": await room_manager.create_room()}
 
 @app.post("/get-token")
 async def get_token_endpoint(req: MeetingTokenRequest):
