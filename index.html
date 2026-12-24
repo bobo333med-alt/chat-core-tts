@@ -1025,91 +1025,86 @@ async function startVideoCall(isCaller = false) {
 async function toggleLocalMic(speaker) {
   if (isLocalProcessing) return;
   unlockAudio();
-  
   if (localRecorder && localRecorder.state === 'recording') {
     localRecorder.stop();
-    micA.classList.remove('recording'); 
+    micA.classList.remove('recording');
     micB.classList.remove('recording');
     setStatus('⏳ Processing...');
     return;
   }
-  
   if (localRecorder) { try { localRecorder.stop(); } catch(e){} }
-  
   currentSpeaker = speaker;
   const lang = speaker === 'A' ? langA.value : langB.value;
   const targetLang = speaker === 'A' ? langB.value : langA.value;
   const btn = speaker === 'A' ? micA : micB;
-  
+  let audioCtx = null;
+  let rmsInterval = null;
   try {
-    localStreamMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    localStreamMic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (audioCtx.state !== 'running') throw new Error('AudioContext is not running');
     const source = audioCtx.createMediaStreamSource(localStreamMic);
     const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = 2048;
     source.connect(analyser);
     const rmsBuffer = new Float32Array(analyser.fftSize);
     let rmsMax = 0;
-    const rmsInterval = setInterval(() => {
-      analyser.getFloatTimeDomainData(rmsBuffer);
-      let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
-      const rms = Math.sqrt(sum / rmsBuffer.length);
-      if (rms > rmsMax) rmsMax = rms;
+    rmsInterval = setInterval(() => {
+      try {
+        analyser.getFloatTimeDomainData(rmsBuffer);
+        let sum = 0;
+        for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
+        const rms = Math.sqrt(sum / rmsBuffer.length);
+        if (rms > rmsMax) rmsMax = rms;
+      } catch (e) {}
     }, 100);
-
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus' : 'audio/webm';
     localRecorder = new MediaRecorder(localStreamMic, { mimeType });
     localChunks = [];
-    
-    localRecorder.ondataavailable = e => { if (e.data.size > 0) localChunks.push(e.data); };
-    
+    localRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) localChunks.push(e.data); };
     localRecorder.onstop = async () => {
-      clearInterval(rmsInterval);
-      localStreamMic.getTracks().forEach(t => t.stop());
-      try { if (audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
-      
+      if (rmsInterval) clearInterval(rmsInterval);
+      try { localStreamMic?.getTracks().forEach(t => t.stop()); } catch(e){}
+      try { if (audioCtx && audioCtx.state !== 'closed') await audioCtx.close(); } catch(e){}
       const durationMs = Date.now() - localStartTime;
-      
-      if (durationMs < 800 || rmsMax < 0.005) { 
-        isLocalProcessing = false; unlockMics(); 
-        if (durationMs >= 800) addMsg('⚠️ لم يُسمع صوت واضح.', 'bot');
-        return; 
+      const blob = new Blob(localChunks, { type: localRecorder.mimeType || mimeType });
+      if (durationMs < 500 || blob.size < 256 || rmsMax < 0.0025) {
+        isLocalProcessing = false;
+        unlockMics();
+        if (durationMs >= 500) addMsg('⚠️ لم يُلتقط صوت كافٍ. تأكد من قربك من الميكروفون وحاول مجدداً.', 'bot');
+        return;
       }
-      
-      const blob = new Blob(localChunks, { type: localRecorder.mimeType });
       setStatus('⏳ جاري استخراج النص والترجمة...');
-      
       const formData = new FormData();
       formData.append('file', blob, 'audio.webm');
-      formData.append('target_lang', targetLang); 
-      formData.append('language', lang); 
+      formData.append('target_lang', targetLang);
+      formData.append('language', lang);
       formData.append('duration_ms', String(durationMs));
-      
       try {
         const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.original && data.original.length > 1) {
-            addMsg(`You: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
-            if (isTranslatorMode) {
-              if (data.translated) {
-                addMsg(`↳ ${data.translated}`, 'bot', targetLang);
-                speak(data.translated, targetLang);
-              }
-            } else {
-              ask(data.original, lang, targetLang, speaker);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (data.original && data.original.trim().length > 0) {
+          addMsg(`You: ${data.original}`, speaker === 'A' ? 'user-a' : 'user-b', lang);
+          if (isTranslatorMode) {
+            if (data.translated) {
+              addMsg(`↳ ${data.translated}`, 'bot', targetLang);
+              speak(data.translated, targetLang);
             }
-          } else {
-            addMsg(`⚠️ لم يتم التعرف على كلام.`, 'bot');
-          }
-        }
-      } catch(e) { console.warn('Audio upload failed', e); }
-      
-      isLocalProcessing = false;
-      unlockMics();
+          } else ask(data.original, lang, targetLang, speaker);
+        } else addMsg('⚠️ لم يتم التعرف على الكلام. حاول التحدث بوضوح لمدة ثانية تقريباً.', 'bot');
+      } catch(e) {
+        console.warn('Audio upload failed', e);
+        addMsg(`⚠️ تعذر معالجة الصوت: ${e.message || 'خطأ في الاتصال'}`, 'bot');
+      } finally {
+        isLocalProcessing = false;
+        unlockMics();
+      }
     };
-    
     localRecorder.start();
     localStartTime = Date.now();
     btn.classList.add('recording');
@@ -1117,11 +1112,16 @@ async function toggleLocalMic(speaker) {
     micB.disabled = speaker !== 'B';
     setStatus(`🎤 Listening (${speaker === 'A' ? 'You' : 'Friend'})...`);
   } catch (e) {
-    addMsg("⚠️ تعذر الوصول للمايك.", "bot");
+    console.error('Local microphone start failed', e);
+    if (rmsInterval) clearInterval(rmsInterval);
+    try { localStreamMic?.getTracks().forEach(t => t.stop()); } catch(err){}
+    try { if (audioCtx && audioCtx.state !== 'closed') await audioCtx.close(); } catch(err){}
+    addMsg(`⚠️ تعذر تشغيل الميكروفون: ${e.message || 'تحقق من إذن الميكروفون'}`, 'bot');
     isLocalProcessing = false;
     unlockMics();
   }
 }
+
 function unlockMics() {
   micA.disabled = false; micB.disabled = false;
   micA.classList.remove('recording'); micB.classList.remove('recording');
@@ -1135,111 +1135,115 @@ micB.addEventListener('click', () => toggleLocalMic('B'));
 // ==========================================
 async function startManualTranslation() {
   if (isManualTranslating) return;
+  let transStream = null;
   try {
-    const transStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 }
+    transStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
     const rawTrack = transStream.getAudioTracks()[0];
-
     translationAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (translationAudioCtx.state === 'suspended') await translationAudioCtx.resume();
+    if (translationAudioCtx.state !== 'running') throw new Error('AudioContext is not running');
     const source = translationAudioCtx.createMediaStreamSource(new MediaStream([rawTrack]));
     const hp = translationAudioCtx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 80;
+    hp.type = 'highpass';
+    hp.frequency.value = 80;
     const analyser = translationAudioCtx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = 2048;
     const destination = translationAudioCtx.createMediaStreamDestination();
-    source.connect(hp); hp.connect(analyser); analyser.connect(destination);
-
+    source.connect(hp);
+    hp.connect(analyser);
+    analyser.connect(destination);
     const filteredTrack = destination.stream.getAudioTracks()[0];
     const rmsBuffer = new Float32Array(analyser.fftSize);
-    let rmsMax = 0;
     let silenceStart = Date.now();
-    let chunkStartTime = Date.now();
-
-    let mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-    
-    const startNewChunk = () => {
-      audioRecorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
-      let chunks = [];
-      audioRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-      
-      audioRecorder.onstop = async () => {
-        const durationMs = Date.now() - chunkStartTime;
-        if (chunks.length === 0 || durationMs < 800 || rmsMax < 0.005) return;
-        
-        const blob = new Blob(chunks, { type: mimeType });
-        const formData = new FormData();
-        formData.append('file', blob, 'audio.webm');
-        formData.append('target_lang', myLang);
-        formData.append('language', myLang);
-        formData.append('duration_ms', String(durationMs));
-        
-        try {
-          const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.original && data.original.length > 1) {
-              addMsg(`You: ${data.original}`, 'user-a', myLang);
-              sendRemoteMessage(data.original);
-            }
-          }
-        } catch(e) { console.warn('Audio chunk upload failed', e); }
-      };
-      
-      audioRecorder.start();
-      chunkStartTime = Date.now();
-      rmsMax = 0;
-      silenceStart = Date.now();
+    let currentRecorder = null;
+    let currentChunkStats = null;
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus' : 'audio/webm';
+    const uploadChunk = async (blob, durationMs) => {
+      if (!blob || blob.size < 256 || durationMs < 500) return;
+      const formData = new FormData();
+      formData.append('file', blob, 'audio.webm');
+      formData.append('target_lang', myLang);
+      formData.append('language', myLang);
+      formData.append('duration_ms', String(durationMs));
+      try {
+        const res = await fetch(TRANSCRIBE_URL, { method: 'POST', body: formData });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (data.original && data.original.trim()) {
+          addMsg(`You: ${data.original}`, 'user-a', myLang);
+          sendRemoteMessage(data.original);
+        }
+      } catch (e) {
+        console.warn('Audio chunk upload failed', e);
+        addMsg(`⚠️ تعذر معالجة المقطع الصوتي: ${e.message || 'خطأ في الاتصال'}`, 'bot');
+      }
     };
-
+    const startNewChunk = () => {
+      const recorder = new MediaRecorder(new MediaStream([filteredTrack]), { mimeType });
+      const chunks = [];
+      const startedAt = Date.now();
+      const chunkStats = { peakRms: 0 };
+      currentChunkStats = chunkStats;
+      currentRecorder = recorder;
+      audioRecorder = recorder;
+      recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const durationMs = Date.now() - startedAt;
+        const blob = new Blob(chunks, { type: mimeType });
+        if (chunkStats.peakRms >= 0.0025) void uploadChunk(blob, durationMs);
+      };
+      recorder.start();
+    };
     startNewChunk();
-
+    isManualTranslating = true;
     const vadInterval = setInterval(() => {
-      if (!isManualTranslating) return;
+      if (!isManualTranslating || !currentRecorder) return;
       try {
         analyser.getFloatTimeDomainData(rmsBuffer);
-        let sum = 0; for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i]*rmsBuffer[i];
+        let sum = 0;
+        for (let i = 0; i < rmsBuffer.length; i++) sum += rmsBuffer[i] * rmsBuffer[i];
         const rms = Math.sqrt(sum / rmsBuffer.length);
-        
-        if (rms > 0.01) {
-          if (rms > rmsMax) rmsMax = rms;
+        if (rms > 0.0035) {
+          if (currentChunkStats && rms > currentChunkStats.peakRms) currentChunkStats.peakRms = rms;
           silenceStart = Date.now();
-        } else {
-          if (Date.now() - silenceStart > 1500 && audioRecorder.state === 'recording') {
-             audioRecorder.stop();
-             startNewChunk();
-          }
+        } else if (Date.now() - silenceStart > 1500 && currentRecorder.state === 'recording') {
+          const finishedRecorder = currentRecorder;
+          finishedRecorder.stop();
+          startNewChunk();
         }
-      } catch(e){}
-    }, 200);
-
+      } catch (e) { console.warn('Voice activity detection error', e); }
+    }, 150);
     translationStartTime = Date.now();
-    isManualTranslating = true;
     updateTranslatorUI();
-    setStatus('🎤 Recording... Press mic to stop & translate');
-    
+    setStatus('🎤 الترجمة الصوتية تعمل. تحدث بشكل طبيعي واضغط الميكروفون عند الانتهاء.');
     window._vadInterval = vadInterval;
     window._rawTrack = rawTrack;
-
   } catch (e) {
-    console.error("Mic access failed", e);
-    addMsg("⚠️ تعذر الوصول للمايك.", 'bot');
+    console.error('Mic access failed', e);
+    try { transStream?.getTracks().forEach(t => t.stop()); } catch(err){}
+    try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') await translationAudioCtx.close(); } catch(err){}
+    translationAudioCtx = null;
+    isManualTranslating = false;
+    addMsg(`⚠️ تعذر تشغيل الميكروفون: ${e.message || 'تحقق من إذن الميكروفون'}`, 'bot');
   }
 }
+
 function stopManualTranslation() {
   if (!isManualTranslating) return;
   isManualTranslating = false;
-  
   if (window._vadInterval) { clearInterval(window._vadInterval); window._vadInterval = null; }
   if (window._rawTrack) { try { window._rawTrack.stop(); } catch(e){} window._rawTrack = null; }
-  
   if (audioRecorder && audioRecorder.state === 'recording') {
-    audioRecorder.stop();
+    try { audioRecorder.stop(); } catch(e){}
   }
-  
-  try { if (translationAudioCtx && translationAudioCtx.state !== 'closed') translationAudioCtx.close(); } catch(e){}
+  const ctxToClose = translationAudioCtx;
   translationAudioCtx = null;
-  
+  setTimeout(() => {
+    try { if (ctxToClose && ctxToClose.state !== 'closed') ctxToClose.close(); } catch(e){}
+  }, 300);
   updateTranslatorUI();
 }
 
