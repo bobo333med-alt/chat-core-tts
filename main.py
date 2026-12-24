@@ -121,7 +121,7 @@ async def lifespan(app):
         logger.info(f"✅ {len(GROQ_KEYS)} Groq key(s) loaded.")
     yield
 
-app = FastAPI(title="Chat-Core API", version="21.5", lifespan=lifespan)
+app = FastAPI(title="Chat-Core API", version="21.6", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 _sessions: Dict[str, dict] = {}
@@ -241,17 +241,126 @@ HALLUCINATION_BLACKLIST = [
     "Thank you for watching", "Subscribe to", "Amara.org", "ترجمة"
 ]
 
+def _is_groq_daily_quota_error(error: Exception) -> bool:
+    """Only switch providers when Groq explicitly reports a daily quota/RPD exhaustion."""
+    status = getattr(error, "status_code", None)
+    if status is None:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+    if status != 429:
+        return False
+    message = str(error).lower()
+    daily_markers = ("requests per day", "request per day", "rpd", "daily limit", "daily quota", "quota exceeded", "used 100")
+    return any(marker in message for marker in daily_markers)
+
+
+def _audio_content_type(temp_path: str) -> str:
+    ext = os.path.splitext(temp_path)[1].lower()
+    return {
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".mpeg": "audio/mpeg",
+        ".mp4": "audio/mp4",
+        ".m4a": "audio/mp4",
+        ".webm": "audio/webm",
+        ".ogg": "audio/ogg",
+        ".oga": "audio/ogg",
+        ".flac": "audio/flac",
+        ".aac": "audio/aac",
+    }.get(ext, "application/octet-stream")
+
+
+async def _run_deepgram_verbose(temp_path: str, language: str) -> dict:
+    deepgram_key = os.environ.get("DEEPGRAM_API_KEY", "").strip()
+    if not deepgram_key:
+        raise HTTPException(
+            status_code=503,
+            detail="انتهت الحصة اليومية لـ Groq، ومفتاح Deepgram غير مضبوط على الخادم."
+        )
+
+    params = {
+        "model": "nova-3",
+        "language": "multi",
+        "smart_format": "true",
+        "punctuate": "true",
+    }
+    # Hint the multilingual model with the selected source language when available.
+    if language:
+        params["language_hint"] = language
+
+    with open(temp_path, "rb") as audio_file:
+        audio_data = audio_file.read()
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
+            response = await client.post(
+                "https://api.deepgram.com/v1/listen",
+                params=params,
+                content=audio_data,
+                headers={
+                    "Authorization": f"Token {deepgram_key}",
+                    "Content-Type": _audio_content_type(temp_path),
+                },
+            )
+        if response.status_code >= 400:
+            # Never include request headers or credentials in logs/errors.
+            logger.warning("Deepgram transcription failed with HTTP %s", response.status_code)
+            raise HTTPException(
+                status_code=503,
+                detail=f"تعذر التعرف على الصوت عبر Deepgram (HTTP {response.status_code})."
+            )
+        payload = response.json()
+        channel = payload.get("results", {}).get("channels", [{}])[0]
+        alternative = channel.get("alternatives", [{}])[0]
+        transcript = (alternative.get("transcript") or "").strip()
+        languages = alternative.get("languages") or []
+        detected = (
+            (languages[0] if languages else None)
+            or channel.get("detected_language")
+            or language
+            or "ar"
+        )
+        return {
+            "text": transcript,
+            "language": detected,
+            "no_speech_prob": 0.0,
+            "provider": "deepgram",
+        }
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        logger.warning("Deepgram transcription timed out")
+        raise HTTPException(status_code=504, detail="انتهت مهلة التعرف على الصوت عبر Deepgram.")
+    except httpx.HTTPError:
+        logger.exception("Deepgram network request failed")
+        raise HTTPException(status_code=503, detail="تعذر الاتصال بخدمة Deepgram.")
+
+
 async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
     if not GROQ_KEYS:
-        raise HTTPException(503, detail="Groq keys required for audio transcription.")
+        # Groq remains the primary provider; Deepgram is only a quota fallback.
+        raise HTTPException(status_code=503, detail="Groq keys required for primary audio transcription.")
     key = get_next_key(GROQ_KEYS)
     client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=120.0)
-    with open(temp_path, "rb") as af:
-        kwargs = {"model": GROQ_WHISPER_MODEL, "file": af, "temperature": 0.0, "response_format": "verbose_json"}
-        if language and language in LANG_NAMES:
-            kwargs["language"] = language
-        resp = await client.audio.transcriptions.create(**kwargs)
-    return resp.model_dump() if hasattr(resp, "model_dump") else dict(resp)
+    try:
+        with open(temp_path, "rb") as af:
+            kwargs = {"model": GROQ_WHISPER_MODEL, "file": af, "temperature": 0.0, "response_format": "verbose_json"}
+            if language and language in LANG_NAMES:
+                kwargs["language"] = language
+            resp = await client.audio.transcriptions.create(**kwargs)
+        result = resp.model_dump() if hasattr(resp, "model_dump") else dict(resp)
+        result["provider"] = "groq"
+        return result
+    except Exception as error:
+        if not _is_groq_daily_quota_error(error):
+            raise
+        if not os.environ.get("DEEPGRAM_API_KEY", "").strip():
+            logger.warning("Groq daily transcription quota exhausted; Deepgram fallback is not configured")
+            raise HTTPException(
+                status_code=503,
+                detail="انتهت الحصة اليومية لـ Groq. خدمة Deepgram الاحتياطية غير مفعّلة."
+            )
+        logger.warning("Groq daily transcription quota exhausted; switching this request to Deepgram")
+        return await _run_deepgram_verbose(temp_path, language)
 
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
