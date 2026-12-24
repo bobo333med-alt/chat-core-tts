@@ -9,20 +9,19 @@ from contextlib import asynccontextmanager
 from typing import List, Optional, Dict, Tuple
 
 import edge_tts
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form 
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 from openai import AsyncOpenAI
+from livekit import api
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("chat-core")
 
-# تم تصحيح أسماء نماذج Groq هنا
-GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
-GROQ_BASE = "https://api.groq.com/openai/v1"
-GROQ_TEXT_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
-GROQ_FAST_MODEL = "openai/gpt-oss-20b"
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cloud")
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
 class RoomManager:
     def __init__(self):
@@ -41,20 +40,19 @@ class RoomManager:
             self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
             return code
 
-    async def join(self, code, ws, name, lang, listen_lang=None):
+    async def join(self, code, ws, name, lang):
         async with self.lock:
             if code not in self.rooms:
                 self.rooms[code] = {"created_at": time.time(), "users": {}, "history": []}
             if len(self.rooms[code]["users"]) >= 50:
                 return False
-            self.rooms[code]["users"][ws] = {"name": name, "lang": lang, "listen_lang": listen_lang or lang}
+            self.rooms[code]["users"][ws] = {"name": name, "lang": lang}
             return True
 
-    async def update_user_lang(self, code, ws, new_lang, new_listen_lang=None):
+    async def update_user_lang(self, code, ws, new_lang):
         async with self.lock:
             if code in self.rooms and ws in self.rooms[code]["users"]:
-                if new_lang: self.rooms[code]["users"][ws]["lang"] = new_lang
-                if new_listen_lang: self.rooms[code]["users"][ws]["listen_lang"] = new_listen_lang
+                self.rooms[code]["users"][ws]["lang"] = new_lang
 
     async def leave(self, code, ws):
         async with self.lock:
@@ -73,7 +71,7 @@ class RoomManager:
         async with self.lock:
             if code not in self.rooms:
                 return []
-            return [{"name": u["name"], "lang": u.get("listen_lang", u["lang"])} for u in self.rooms[code]["users"].values()]
+            return [{"name": u["name"], "lang": u["lang"]} for u in self.rooms[code]["users"].values()]
 
     async def get_history(self, code):
         async with self.lock:
@@ -101,6 +99,8 @@ room_manager = RoomManager()
 
 @asynccontextmanager
 async def lifespan(app):
+    if not LIVEKIT_API_KEY or not LIVEKIT_API_SECRET:
+        logger.error("⚠️ LiveKit keys missing!")
     if not GROQ_KEYS:
         logger.error("⚠️ GROQ_API_KEYS empty!")
     else:
@@ -109,6 +109,13 @@ async def lifespan(app):
 
 app = FastAPI(title="Chat-Core API", version="21.2 Ultra", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
+GROQ_BASE = "https://api.groq.com/openai/v1"
+
+# النماذج الجديدة المعتمدة
+GROQ_TEXT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+GROQ_FAST_MODEL = "openai/gpt-oss-20b"
 
 _sessions: Dict[str, dict] = {}
 SESSION_MAX_MSGS = 16
@@ -133,16 +140,15 @@ class ChatRequest(BaseModel):
     is_translation: bool = False
     session_id: Optional[str] = None
 
+class MeetingTokenRequest(BaseModel):
+    room_name: str
+    participant_name: str
+
 class TTSRequest(BaseModel):
     text: str
     lang: str = "ar"
     voice: str = "woman"
     session_id: Optional[str] = None
-
-class TranslateRequest(BaseModel):
-    text: str
-    source_lang: str = "ar"
-    target_lang: str = "en"
 
 _groq_idx = {"i": 0}
 def next_groq_key():
@@ -195,18 +201,15 @@ async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
                 {"role": "system", "content": f"Translate from {LANG_NAMES.get(src_lang, src_lang)} to {LANG_NAMES.get(tgt_lang, tgt_lang)}. Output ONLY the translation."},
                 {"role": "user", "content": text},
             ],
-            models=[GROQ_FAST_MODEL, GROQ_TEXT_MODELS[0]], temperature=0.0, max_tokens=800, timeout=20.0
+            models=[GROQ_FAST_MODEL, "openai/gpt-oss-120b"], temperature=0.0, max_tokens=800, timeout=20.0
         )
         out = (result or "").strip().strip('"').strip("'")
         if out:
             _trans_cache[k] = (out, time.time())
             return out
-        raise HTTPException(502, detail="خدمة الترجمة لم تُرجع نتيجة.")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Translation error: {e}")
-        raise HTTPException(502, detail="تعذر إتمام الترجمة عبر خدمة Groq.")
+        return text
+    except Exception:
+        return text
 
 HALLUCINATION_BLACKLIST = [
     "كلمات شائعة", "شائعة تشير", "تخيلها", "ترمزية", "شائعة بالعربية", 
@@ -227,7 +230,7 @@ async def _run_whisper_verbose(temp_path: str, language: str) -> dict:
 def _should_reject(result: dict, duration_ms: int) -> Tuple[bool, str]:
     text = (result.get("text") or "").strip()
     if not text or len(text) < 2: return True, "empty"
-    if duration_ms and duration_ms < 500: return True, "too_short"
+    if duration_ms and duration_ms < 1000: return True, "too_short"
     for bad_word in HALLUCINATION_BLACKLIST:
         if bad_word in text: return True, "hallucination"
     no_speech = float(result.get("no_speech_prob") or 0.0)
@@ -273,18 +276,15 @@ async def health_groq():
         return {"status": "ok"}
     except Exception as e: return {"status": "error", "detail": str(e)}
 
-@app.post("/translate")
-async def translate_endpoint(req: TranslateRequest):
-    text = (req.text or "").strip()
-    if not text:
-        raise HTTPException(400, detail="النص فارغ")
-    if len(text) > 5000:
-        raise HTTPException(413, detail="النص يتجاوز الحد المسموح")
-    source = (req.source_lang or "ar").lower()
-    target = (req.target_lang or "en").lower()
-    translated = await translate_text(text, source, target)
-    return {"translated": translated, "source_lang": source, "target_lang": target}
+@app.post("/rooms/create")
+async def create_room_endpoint(): return {"code": await room_manager.create_room()}
 
+@app.post("/get-token")
+async def get_token_endpoint(req: MeetingTokenRequest):
+    if not LIVEKIT_API_KEY: raise HTTPException(500, detail="LiveKit keys missing")
+    uid = f"{req.participant_name}#{secrets.token_hex(3)}"
+    token = api.AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET).with_identity(uid).with_name(req.participant_name).with_grants(api.VideoGrants(room_join=True, room=req.room_name, can_publish=True, can_subscribe=True))
+    return {"token": token.to_jwt(), "url": LIVEKIT_URL}
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
@@ -310,12 +310,8 @@ async def tts_endpoint(req: TTSRequest):
 
 @app.post("/transcribe")
 async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), language: str = Form(""), duration_ms: int = Form(0)):
-    contents = await file.read(25 * 1024 * 1024 + 1)
-    if len(contents) > 25 * 1024 * 1024:
-        raise HTTPException(413, detail="حجم الملف الصوتي يتجاوز 25 ميغابايت")
+    contents = await file.read()
     if len(contents) < 1000: return {"original": "", "translated": "", "reason": "too_small"}
-    if file.content_type and not (file.content_type.startswith("audio/") or file.content_type in ("video/webm", "video/mp4", "application/octet-stream")):
-        raise HTTPException(415, detail="نوع الملف ليس صوتياً مدعوماً")
     suffix = os.path.splitext(file.filename or "")[1] or ".webm"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         temp_path = tmp.name; tmp.write(contents)
@@ -323,30 +319,12 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         result = await _run_whisper_verbose(temp_path, language)
         reject, reason = _should_reject(result, duration_ms)
         if reject: return {"original": "", "translated": "", "reason": reason}
-        original = (result.get("text") or "").strip()
-        # Whisper يكتشف لغة المتحدث تلقائياً عندما لا تُرسل لغة مفروضة من الواجهة.
-        detected = (result.get("language") or language or "ar").strip().lower()
-        whisper_aliases = {
-            "arabic": "ar", "english": "en", "french": "fr", "german": "de",
-            "turkish": "tr", "italian": "it", "chinese": "zh", "russian": "ru",
-            "spanish": "es", "portuguese": "pt", "dutch": "nl", "norwegian": "no",
-            "japanese": "ja", "korean": "ko", "hindi": "hi", "indonesian": "id",
-            "ukrainian": "uk", "polish": "pl", "swedish": "sv", "danish": "da",
-            "finnish": "fi", "greek": "el", "hebrew": "he", "persian": "fa",
-            "urdu": "ur", "vietnamese": "vi", "thai": "th", "malay": "ms"
-        }
-        source_lang = whisper_aliases.get(detected, detected)
+        original = result.get("text", "").strip()
         translated = original
-        if target_lang and target_lang != source_lang:
-            translated = await translate_text(original, source_lang, target_lang)
-        return {"original": original, "translated": translated, "source_lang": source_lang, "reason": "ok"}
-    except HTTPException:
-        raise
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("Transcription failed")
-        raise HTTPException(502, detail="تعذر التعرف على الصوت؛ تحقق من خدمة الصوت ومفتاح Groq.") from e
+        if target_lang and target_lang != (language or "ar"):
+            translated = await translate_text(original, language or "ar", target_lang)
+        return {"original": original, "translated": translated, "reason": "ok"}
+    except Exception as e: raise HTTPException(500, detail=f"Transcribe Error: {e}")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
@@ -354,14 +332,13 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
 async def ws_endpoint(websocket: WebSocket, room_code: str):
     room_code = room_code.upper().strip()
     await websocket.accept()
-    joined, my_name, my_lang, my_listen_lang = False, "User", "ar", "ar"
+    joined, my_name, my_lang = False, "User", "ar"
     try:
         first = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
         if first.get("type") != "join": await websocket.close(); return
         my_name = (first.get("name") or "User")[:30]
         my_lang = first.get("lang", "ar")
-        my_listen_lang = first.get("listen_lang", my_lang)
-        if not await room_manager.join(room_code, websocket, my_name, my_lang, my_listen_lang):
+        if not await room_manager.join(room_code, websocket, my_name, my_lang):
             await websocket.send_json({"type": "error", "message": "Room full"}); await websocket.close(); return
         joined = True
         await websocket.send_json({"type": "joined", "users": await room_manager.get_users_list(room_code), "history": await room_manager.get_history(room_code)})
@@ -371,22 +348,19 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
             mtype = msg.get("type")
             if mtype == "ping": await websocket.send_json({"type": "pong"})
             elif mtype == "change_lang":
-                my_lang = msg.get("lang", my_lang)
-                my_listen_lang = msg.get("listen_lang", my_listen_lang)
-                await room_manager.update_user_lang(room_code, websocket, my_lang, my_listen_lang)
+                my_lang = msg.get("lang", "ar"); await room_manager.update_user_lang(room_code, websocket, my_lang)
             elif mtype in ["rtc-offer", "rtc-answer", "rtc-ice"]: await room_manager.broadcast(room_code, msg, exclude=websocket)
             elif mtype == "message":
                 text = (msg.get("text") or "").strip()[:2000]
                 if not text: continue
                 ws_users = await room_manager.get_ws_users(room_code)
-                target_langs = set(u.get("listen_lang", u["lang"]) for u in ws_users.values()) - {my_lang}
+                target_langs = set(u["lang"] for u in ws_users.values()) - {my_lang}
                 translations: Dict[str, str] = {my_lang: text}
                 for tgt in target_langs:
                     translations[tgt] = await translate_text(text, my_lang, tgt)
                 await room_manager.add_history(room_code, {"from": my_name, "original": text, "from_lang": my_lang, "translations": translations})
                 for ws, u in ws_users.items():
-                    user_listen = u.get("listen_lang", u["lang"])
-                    try: await ws.send_json({"type": "translated", "from_name": my_name, "from_lang": my_lang, "original": text, "translated": translations.get(user_listen, text), "target_lang": user_listen, "is_mine": (ws == websocket)})
+                    try: await ws.send_json({"type": "translated", "from_name": my_name, "from_lang": my_lang, "original": text, "translated": translations.get(u["lang"], text), "target_lang": u["lang"], "is_mine": (ws == websocket)})
                     except Exception: pass
     except (WebSocketDisconnect, asyncio.TimeoutError): pass
     finally:
