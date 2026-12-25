@@ -210,8 +210,6 @@ async def call_llm(messages, temperature=0.7, max_tokens=2000, timeout=30.0):
 
 async def smart_chat(messages, is_vision, temperature, max_tokens):
     if is_vision:
-        if not OPENROUTER_API_KEYS:
-            raise HTTPException(503, detail="ترجمة الصور تحتاج مفتاح OpenRouter مضبوطاً في إعدادات الخادم.")
         errors = []
         for key in OPENROUTER_API_KEYS:
             client = AsyncOpenAI(base_url=OPENROUTER_BASE, api_key=key, timeout=60.0)
@@ -219,8 +217,17 @@ async def smart_chat(messages, is_vision, temperature, max_tokens):
                 response = await client.chat.completions.create(model="google/gemini-2.5-flash", messages=messages, temperature=0.1, max_tokens=max_tokens)
                 return response.choices[0].message.content or ""
             except Exception as error:
-                errors.append(str(error)[:240])
-        raise HTTPException(503, detail="تعذر تحليل الصورة عبر خدمة الرؤية: " + " | ".join(errors))
+                errors.append("OpenRouter: " + str(error)[:180])
+        for key in GROQ_KEYS:
+            client = AsyncOpenAI(base_url=GROQ_BASE, api_key=key, timeout=60.0)
+            try:
+                response = await client.chat.completions.create(model="qwen/qwen3.8-27b", messages=messages, temperature=0.1, max_tokens=max_tokens)
+                return response.choices[0].message.content or ""
+            except Exception as error:
+                errors.append("Groq Vision: " + str(error)[:180])
+        if not OPENROUTER_API_KEYS and not GROQ_KEYS:
+            raise HTTPException(503, detail="لا يوجد مفتاح متاح لخدمة تحليل الصور على الخادم.")
+        raise HTTPException(503, detail="تعذر تحليل الصورة عبر خدمات الرؤية: " + " | ".join(errors))
     return await call_llm(messages, temperature, max_tokens)
 
 LANG_NAMES = {"ar": "Arabic", "fr": "French", "en": "English", "de": "German", "tr": "Turkish", "it": "Italian", "zh": "Chinese", "ru": "Russian", "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "no": "Norwegian"}
