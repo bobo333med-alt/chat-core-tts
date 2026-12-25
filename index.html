@@ -1381,6 +1381,7 @@ async function sendRoomMedia(file, mediaType, dataOverride = null) {
 
 async function extractAndAttachDocument(file) {
   if (!file) return;
+  if (appMode === 'remote' || appMode === 'meeting') { await sendRoomMedia(file, 'file'); return; }
   if (file.size > 8 * 1024 * 1024) { alert('الحد الأقصى للملف 8 ميغابايت.'); return; }
   setBusy(true); setStatus('⏳ استخراج النص من الملف...');
   const data = new FormData(); data.append('file', file); data.append('target_lang', langB.value || 'ar'); data.append('source_lang', langA.value || '');
