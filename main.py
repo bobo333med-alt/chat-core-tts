@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import List, Optional, Dict, Tuple
 
 import edge_tts
+import httpx
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -208,6 +209,18 @@ async def call_llm(messages, temperature=0.7, max_tokens=2000, timeout=30.0):
     raise HTTPException(503, detail="LLM Error: " + " | ".join(errors))
 
 async def smart_chat(messages, is_vision, temperature, max_tokens):
+    if is_vision:
+        if not OPENROUTER_API_KEYS:
+            raise HTTPException(503, detail="ترجمة الصور تحتاج مفتاح OpenRouter مضبوطاً في إعدادات الخادم.")
+        errors = []
+        for key in OPENROUTER_API_KEYS:
+            client = AsyncOpenAI(base_url=OPENROUTER_BASE, api_key=key, timeout=60.0)
+            try:
+                response = await client.chat.completions.create(model="google/gemini-2.5-flash", messages=messages, temperature=0.1, max_tokens=max_tokens)
+                return response.choices[0].message.content or ""
+            except Exception as error:
+                errors.append(str(error)[:240])
+        raise HTTPException(503, detail="تعذر تحليل الصورة عبر خدمة الرؤية: " + " | ".join(errors))
     return await call_llm(messages, temperature, max_tokens)
 
 LANG_NAMES = {"ar": "Arabic", "fr": "French", "en": "English", "de": "German", "tr": "Turkish", "it": "Italian", "zh": "Chinese", "ru": "Russian", "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "no": "Norwegian"}
@@ -481,6 +494,39 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
 
+@app.post("/extract-file")
+async def extract_file_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), source_lang: str = Form("")):
+    contents = await file.read()
+    if not contents: raise HTTPException(400, detail="الملف فارغ.")
+    if len(contents) > 8 * 1024 * 1024: raise HTTPException(413, detail="الحد الأقصى لحجم الملف 8 ميغابايت.")
+    filename = os.path.basename(file.filename or "document").lower()
+    temp_path = None
+    try:
+        if filename.endswith((".txt", ".md", ".csv")):
+            extracted = contents.decode("utf-8-sig", errors="replace")
+        elif filename.endswith(".pdf"):
+            from pypdf import PdfReader
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                tmp.write(contents); temp_path = tmp.name
+            extracted = "\n".join(page.extract_text() or "" for page in PdfReader(temp_path).pages)
+        elif filename.endswith(".docx"):
+            from docx import Document
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".docx") as tmp:
+                tmp.write(contents); temp_path = tmp.name
+            extracted = "\n".join(paragraph.text for paragraph in Document(temp_path).paragraphs)
+        else:
+            raise HTTPException(415, detail="الصيغ المدعومة: TXT وMD وCSV وPDF وDOCX.")
+        extracted = extracted.strip()[:24000]
+        if not extracted: raise HTTPException(422, detail="لم أتمكن من استخراج نص من الملف.")
+        return {"filename": filename, "text": extracted, "characters": len(extracted)}
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("Document extraction failed")
+        raise HTTPException(422, detail="تعذر قراءة الملف. تأكد أنه ملف سليم وغير محمي بكلمة مرور.") from error
+    finally:
+        if temp_path and os.path.exists(temp_path): os.remove(temp_path)
+
 @app.websocket("/ws/{room_code}")
 async def ws_endpoint(websocket: WebSocket, room_code: str):
     room_code = room_code.upper().strip()
@@ -503,6 +549,16 @@ async def ws_endpoint(websocket: WebSocket, room_code: str):
             elif mtype == "change_lang":
                 my_lang = msg.get("lang", "ar"); await room_manager.update_user_lang(room_code, websocket, my_lang)
             elif mtype in ["rtc-offer", "rtc-answer", "rtc-ice"]: await room_manager.broadcast(room_code, msg, exclude=websocket)
+            elif mtype == "chat_media":
+                media_data = msg.get("data") or ""
+                media_type = msg.get("media_type") or "file"
+                if media_type not in {"image", "video", "audio", "file"}:
+                    await websocket.send_json({"type": "error", "message": "نوع الملف غير مدعوم"})
+                    continue
+                if not isinstance(media_data, str) or len(media_data) > 6 * 1024 * 1024 or not media_data.startswith("data:"):
+                    await websocket.send_json({"type": "error", "message": "المرفق كبير جداً أو بصيغة غير صالحة"})
+                    continue
+                await room_manager.broadcast(room_code, {"type": "chat_media", "media_type": media_type, "file_name": os.path.basename(str(msg.get("file_name") or "attachment"))[:100], "data": media_data, "from_name": my_name, "from_lang": my_lang}, exclude=websocket)
             elif mtype == "message":
                 text = (msg.get("text") or "").strip()[:2000]
                 if not text: continue

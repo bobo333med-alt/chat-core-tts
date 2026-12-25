@@ -288,6 +288,17 @@ body.remote-mode #extraControls > *, body.meeting-mode #extraControls > * { flex
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: 13px; color: rgba(255,255,255,0.7); cursor: pointer; }
 .checkbox-row input { width: 18px; height: 18px; cursor: pointer; accent-color: #00f0ff; }
+
+/* Call Assist-inspired compact navy glass theme and clearer meeting controls */
+body { background: radial-gradient(circle at 50% 0%, #172b55 0%, #0b142b 48%, #050914 100%); }
+.auth-box, .join-form, .top-bar, #remoteBar, #meetingGridContainer, .chat-container { border-color: rgba(125,211,252,.22); box-shadow: 0 12px 36px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06); }
+.mode-btn { background: linear-gradient(135deg, rgba(30,64,110,.48), rgba(15,23,42,.58)); border-color: rgba(125,211,252,.22); }
+#btnMeeting { background: linear-gradient(135deg, rgba(14,116,144,.34), rgba(30,64,175,.22)); }
+.join-form { gap: 10px; padding: 20px 18px; }
+#meetingJoinOverlay .join-form { max-width: 360px; }
+#meetingJoinOverlay .join-form > div { margin: 2px 0 !important; }
+#meetingJoinOverlay h2 { margin-bottom: 4px; }
+.action-btn { border-radius: 12px; }
 </style>
 </head>
 <body>
@@ -501,10 +512,12 @@ body.remote-mode #extraControls > *, body.meeting-mode #extraControls > * { flex
   <button class="action-btn" id="menuCamera">📸 Camera</button>
   <button class="action-btn" id="menuGallery">🖼️ Gallery</button>
   <button class="action-btn" id="menuVideo">🎬 Video</button>
+  <button class="action-btn" id="menuFile">📄 File / PDF / DOCX</button>
 </div>
 <input type="file" id="cameraUpload" accept="image/*" capture="environment" style="display: none;">
 <input type="file" id="galleryUpload" accept="image/*" style="display: none;">
 <input type="file" id="videoUpload" accept="video/*,audio/*" style="display: none;">
+<input type="file" id="documentUpload" accept=".txt,.md,.csv,.pdf,.docx" style="display: none;">
 <input type="file" id="audioUpload" accept="audio/*" multiple style="display: none;">
 <input type="file" id="videoAvatarUpload" accept="video/*" style="display: none;">
 <audio id="bgAudio"></audio>
@@ -597,6 +610,7 @@ const TTS_URL = BASE_SERVER_URL + "/tts";
 const ROOM_CREATE_URL = BASE_SERVER_URL + "/rooms/create";
 const TOKEN_URL = BASE_SERVER_URL + "/get-token";
 const TRANSCRIBE_URL = BASE_SERVER_URL + "/transcribe";
+const EXTRACT_FILE_URL = BASE_SERVER_URL + "/extract-file";
 const WS_BASE = BASE_SERVER_URL.replace('https://', 'wss://').replace('http://', 'ws://');
 const REQUEST_TIMEOUT_MS = 60000;
 const SESSION_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
@@ -628,7 +642,7 @@ const topHeader = $('topHeader'), remoteBar = $('remoteBar'), roomCodeLabel = $(
 const videoContainer = $('videoContainer'), remoteVideo = $('remoteVideo'), localVideo = $('localVideo'), closeVideoFullscreen = $('closeVideoFullscreen'), tapToPlayOverlay = $('tapToPlayOverlay');
 const imagePreviewContainer = $('imagePreviewContainer'), imagePreview = $('imagePreview'), cancelImageBtn = $('cancelImageBtn');
 const mediaBtn = $('mediaBtn'), actionMenu = $('actionMenu'), menuCamera = $('menuCamera'), menuGallery = $('menuGallery'), menuVideo = $('menuVideo');
-const cameraUpload = $('cameraUpload'), galleryUpload = $('galleryUpload'), videoUpload = $('videoUpload'), audioUpload = $('audioUpload');
+const cameraUpload = $('cameraUpload'), galleryUpload = $('galleryUpload'), videoUpload = $('videoUpload'), audioUpload = $('audioUpload'), documentUpload = $('documentUpload'), menuFile = $('menuFile');
 const musicBtn = $('musicBtn'), musicMenu = $('musicMenu'), musicList = $('musicList'), bgAudio = $('bgAudio');
 const uploadBtn = $('uploadBtn'), videoAvatarUpload = $('videoAvatarUpload'), removeAvatarBtn = $('removeAvatarBtn'), closeFullscreen = $('closeFullscreen');
 const meetingGridContainer = $('meetingGridContainer'), videoGrid = $('videoGrid');
@@ -1250,7 +1264,7 @@ function stopManualTranslation() {
 sendBtn.addEventListener('click', () => {
   const t = inputEl.value.trim();
   if (appMode === 'remote' || appMode === 'meeting') { if (t) { addMsg(`You: ${t}`, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; } }
-  else { if (t || attachedImageBase64) { addMsg(t || '📷 Image', 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; } }
+  else { if (t || attachedImageBase64 || attachedFileText) { addMsg(t || (attachedImageBase64 ? '📷 Image' : '📄 File'), 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; } }
 });
 inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
@@ -1323,10 +1337,11 @@ document.addEventListener('click', (e) => { if (!actionMenu.contains(e.target) &
 menuCamera.addEventListener('click', () => { actionMenu.style.display = 'none'; cameraUpload.value = ''; cameraUpload.click(); });
 menuGallery.addEventListener('click', () => { actionMenu.style.display = 'none'; galleryUpload.value = ''; galleryUpload.click(); });
 menuVideo.addEventListener('click', () => { actionMenu.style.display = 'none'; videoUpload.value = ''; videoUpload.click(); });
+menuFile.addEventListener('click', () => { actionMenu.style.display = 'none'; documentUpload.value = ''; documentUpload.click(); });
 
 videoUpload.addEventListener('change', async (e) => {
   const file = e.target.files[0]; if (!file) return;
-  if (appMode === 'remote' || appMode === 'meeting') return alert('إرسال الفيديوهات غير مدعوم حالياً.');
+  if (appMode === 'remote' || appMode === 'meeting') { await sendRoomMedia(file, 'video'); e.target.value = ''; return; }
   if (file.size > 25 * 1024 * 1024) return alert('حجم الملف كبير جداً!');
   const targetLang = langB.value;
   addMsg(`🎬 جاري تحليل وترجمة: ${file.name}`, 'user-a', 'AUTO');
@@ -1347,6 +1362,55 @@ videoUpload.addEventListener('change', async (e) => {
   finally { setBusy(false); e.target.value = ''; }
 });
 
+async function sendRoomMedia(file, mediaType, dataOverride = null) {
+  if (!file || !ws || ws.readyState !== WebSocket.OPEN) { setStatus('⚠️ انتظر اتصال الغرفة قبل إرسال المرفق.'); return; }
+  if (file.size > 4 * 1024 * 1024) { alert('الحد الأقصى لإرسال المرفق في الغرفة 4 ميغابايت.'); return; }
+  const transmit = data => {
+    try {
+      ws.send(JSON.stringify({ type: 'chat_media', media_type: mediaType, file_name: file.name, mime_type: file.type, data }));
+      addRoomMediaMessage({ media_type: mediaType, file_name: file.name, data, from_name: 'You', from_lang: myLang }, 'user-a');
+      setStatus('✅ تم إرسال المرفق إلى الغرفة.');
+    } catch (error) { setStatus('⚠️ تعذر إرسال المرفق: ' + error.message); }
+  };
+  if (dataOverride) { transmit(dataOverride); return; }
+  const reader = new FileReader();
+  reader.onload = event => transmit(event.target.result);
+  reader.onerror = () => setStatus('⚠️ تعذر قراءة الملف.');
+  reader.readAsDataURL(file);
+}
+
+async function extractAndAttachDocument(file) {
+  if (!file) return;
+  if (appMode === 'remote' || appMode === 'meeting') { await sendRoomMedia(file, 'file'); return; }
+  if (file.size > 8 * 1024 * 1024) { alert('الحد الأقصى للملف 8 ميغابايت.'); return; }
+  setBusy(true); setStatus('⏳ استخراج النص من الملف...');
+  const data = new FormData(); data.append('file', file); data.append('target_lang', langB.value || 'ar'); data.append('source_lang', langA.value || '');
+  try {
+    const response = await fetch(EXTRACT_FILE_URL, { method: 'POST', body: data });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || 'تعذر قراءة الملف');
+    attachedFileText = result.text;
+    attachedImageBase64 = null;
+    imagePreviewContainer.style.display = 'none';
+    setStatus('✅ تم استخراج ' + result.characters + ' حرفاً من ' + file.name + '. اكتب طلب الترجمة ثم اضغط إرسال.');
+  } catch (error) { addMsg('⚠️ ' + error.message, 'bot'); setStatus('تعذر استخراج الملف.'); }
+  finally { setBusy(false); documentUpload.value = ''; }
+}
+documentUpload.addEventListener('change', event => extractAndAttachDocument(event.target.files[0]));
+
+function addRoomMediaMessage(msg, className = 'user-b') {
+  if (msg.media_type === 'image') { addMsg((msg.from_name || 'صديق') + ' 📷', className, msg.from_lang || myLang, msg.data); return; }
+  const box = document.createElement('div'); box.className = 'msg ' + className; box.setAttribute('dir','auto');
+  const title = document.createElement('div'); title.textContent = (msg.from_name || 'صديق') + ': ' + (msg.file_name || 'مرفق'); box.appendChild(title);
+  if (msg.media_type === 'video' || msg.media_type === 'audio') {
+    const media = document.createElement(msg.media_type);
+    media.src = msg.data; media.controls = true; media.preload = 'metadata'; media.style.display = 'block'; media.style.maxWidth = 'min(100%, 260px)'; media.style.marginTop = '8px'; box.appendChild(media);
+  } else {
+    const link = document.createElement('a'); link.href = msg.data; link.download = msg.file_name || 'attachment'; link.textContent = '⬇️ تنزيل الملف'; link.style.display = 'inline-block'; link.style.marginTop = '8px'; link.style.color = '#7dd3fc'; box.appendChild(link);
+  }
+  chatEl.appendChild(box); chatEl.scrollTop = chatEl.scrollHeight;
+}
+
 async function handleImage(e) {
   const file = e.target.files[0]; if (!file) return;
   isCompressing = true; sendBtn.disabled = true; setStatus('Compressing...');
@@ -1354,7 +1418,7 @@ async function handleImage(e) {
   reader.onload = async ev => {
     const compressed = await compressImage(ev.target.result);
     if (appMode === 'remote' || appMode === 'meeting') {
-      if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'chat_media', media_type: 'image', data: compressed })); addMsg('', 'user-a', myLang, compressed); }
+      if (ws && ws.readyState === WebSocket.OPEN) { await sendRoomMedia(file, 'image', compressed); }
       isCompressing = false; sendBtn.disabled = isSending; setStatus('');
     } else {
       attachedFileText = null; attachedImageBase64 = compressed;
@@ -1653,7 +1717,7 @@ async function handleWSMessage(msg) {
     }
     return;
   }
-  if (type === 'chat_media') { addMsg((msg.from_name || 'صديق') + ' 📷:', 'user-b', msg.from_lang || 'en', msg.data); return; }
+  if (type === 'chat_media') { addRoomMediaMessage(msg, 'user-b'); return; }
   if (type === 'rtc-offer') { await handleRtcOffer(msg.offer); return; }
   if (type === 'rtc-answer') { await handleRtcAnswer(msg.answer); return; }
   if (type === 'rtc-ice') { await handleRtcIce(msg.candidate); return; }

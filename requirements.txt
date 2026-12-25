@@ -5,3 +5,5 @@ httpx
 python-multipart
 livekit-api
 edge-tts>=6.1.9
+pypdf>=5.0.0
+python-docx>=1.1.2
