@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import List, Optional, Dict, Tuple
 
 import edge_tts
+import httpx
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -492,6 +493,40 @@ async def transcribe_endpoint(file: UploadFile = File(...), target_lang: str = F
         raise HTTPException(503, detail="حدث خطأ أثناء تحويل الصوت إلى نص.")
     finally:
         if os.path.exists(temp_path): os.remove(temp_path)
+
+@app.post("/extract-file")
+async def extract_file_endpoint(file: UploadFile = File(...), target_lang: str = Form("ar"), source_lang: str = Form("")):
+    contents = await file.read()
+    if not contents: raise HTTPException(400, detail="الملف فارغ.")
+    if len(contents) > 8 * 1024 * 1024: raise HTTPException(413, detail="الحد الأقصى لحجم الملف 8 ميغابايت.")
+    filename = os.path.basename(file.filename or "document").lower()
+    temp_path = None
+    try:
+        if filename.endswith((".txt", ".md", ".csv")):
+            extracted = contents.decode("utf-8-sig", errors="replace")
+        elif filename.endswith(".pdf"):
+            from pypdf import PdfReader
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                tmp.write(contents); temp_path = tmp.name
+            extracted = "\n".join(page.extract_text() or "" for page in PdfReader(temp_path).pages)
+        elif filename.endswith(".docx"):
+            from docx import Document
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".docx") as tmp:
+                tmp.write(contents); temp_path = tmp.name
+            extracted = "\n".join(paragraph.text for paragraph in Document(temp_path).paragraphs)
+        else:
+            raise HTTPException(415, detail="الصيغ المدعومة: TXT وMD وCSV وPDF وDOCX.")
+        extracted = extracted.strip()[:24000]
+        if not extracted: raise HTTPException(422, detail="لم أتمكن من استخراج نص من الملف.")
+        translated = await translate_text(extracted, source_lang or "auto", target_lang) if target_lang else extracted
+        return {"filename": filename, "text": extracted, "translated": translated, "characters": len(extracted)}
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("Document extraction failed")
+        raise HTTPException(422, detail="تعذر قراءة الملف. تأكد أنه ملف سليم وغير محمي بكلمة مرور.") from error
+    finally:
+        if temp_path and os.path.exists(temp_path): os.remove(temp_path)
 
 @app.websocket("/ws/{room_code}")
 async def ws_endpoint(websocket: WebSocket, room_code: str):
