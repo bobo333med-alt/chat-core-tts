@@ -518,8 +518,7 @@ async def extract_file_endpoint(file: UploadFile = File(...), target_lang: str =
             raise HTTPException(415, detail="الصيغ المدعومة: TXT وMD وCSV وPDF وDOCX.")
         extracted = extracted.strip()[:24000]
         if not extracted: raise HTTPException(422, detail="لم أتمكن من استخراج نص من الملف.")
-        translated = await translate_text(extracted, source_lang or "auto", target_lang) if target_lang else extracted
-        return {"filename": filename, "text": extracted, "translated": translated, "characters": len(extracted)}
+        return {"filename": filename, "text": extracted, "characters": len(extracted)}
     except HTTPException:
         raise
     except Exception as error:
