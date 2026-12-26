@@ -299,6 +299,41 @@ body { background: radial-gradient(circle at 50% 0%, #172b55 0%, #0b142b 48%, #0
 #meetingJoinOverlay .join-form > div { margin: 2px 0 !important; }
 #meetingJoinOverlay h2 { margin-bottom: 4px; }
 .action-btn { border-radius: 12px; }
+
+/* Call Assist-inspired mobile layout and glass panels */
+:root { --glass-bg: rgba(165,184,220,.15); --glass-border: rgba(205,220,255,.25); --glass-shadow: 0 10px 28px rgba(0,0,0,.32); --glass-blur: blur(16px); }
+html, body { background: radial-gradient(ellipse at 18% 45%, #102d4d 0%, #111d3b 42%, #19133c 78%, #070b19 100%); }
+body { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 7px; }
+.top-bar { border-radius: 28px; background: linear-gradient(110deg,rgba(74,116,166,.38),rgba(99,75,151,.38)); border:1px solid rgba(198,216,255,.26); padding:10px; gap:10px; }
+.user-section { border-radius:22px; background:rgba(210,222,245,.13); border:1px solid rgba(255,255,255,.16); min-height:70px; padding:8px; }
+.lang-select { border-radius:18px; min-width:0; max-width:130px; }
+.extra-controls { border-radius:22px; padding:9px; gap:7px; background:linear-gradient(110deg,rgba(60,102,150,.36),rgba(94,66,143,.36)); border:1px solid rgba(200,218,255,.2); }
+.extra-controls button, .extra-controls select { border-radius:22px; min-height:42px; padding:9px 13px; font-size:12px; }
+#avatar-wrap { margin: 4px auto 8px; }
+#avatar-container { border:2px solid rgba(206,221,255,.35); box-shadow:0 10px 30px rgba(0,0,0,.38); }
+.chat-container { min-height:140px; border-radius:28px; background:rgba(172,190,224,.13); border:1px solid rgba(214,225,255,.25); box-shadow:inset 0 1px 5px rgba(255,255,255,.12),0 8px 26px rgba(0,0,0,.25); padding:0; overflow:hidden; }
+#chat { background:transparent; border:0; box-shadow:none; border-radius:26px; padding:14px; }
+.msg { max-width:90%; border-radius:20px; }
+#imagePreviewContainer { display:none; position:relative; inset:auto; width:100%; flex:0 0 auto; justify-content:flex-start; background:rgba(8,15,32,.46); border:1px solid rgba(200,220,255,.22); border-radius:0 0 22px 22px; padding:10px 14px; box-shadow:none; }
+#imagePreview { width:auto; height:auto; max-width:min(72vw,260px); max-height:190px; object-fit:contain; border-radius:12px; }
+#cancelImageBtn { flex:0 0 30px; width:30px; height:30px; }
+.row#inputRow { border-radius:28px; padding:9px; background:rgba(156,177,214,.14); border:1px solid rgba(208,223,255,.22); box-shadow:0 8px 25px rgba(0,0,0,.24); gap:8px; }
+#textInput { min-height:52px; border-radius:22px; background:rgba(9,17,36,.38); border:1px solid rgba(211,224,255,.2); font-size:16px; order:0; }
+#sendBtn { width:52px; height:52px; border-radius:20px; }
+#mediaBtn, #musicBtn { width:48px; height:48px; border-radius:18px; }
+#status { border:1px solid rgba(190,212,255,.15); background:rgba(160,184,225,.1); border-radius:5px; }
+.msg, #textInput, textarea { unicode-bidi:plaintext; }
+.msg[dir="rtl"], #textInput[dir="rtl"] { direction:rtl; text-align:right; }
+.msg[dir="ltr"], #textInput[dir="ltr"] { direction:ltr; text-align:left; }
+@media (max-width: 420px) {
+  body { padding-left:8px; padding-right:8px; }
+  .top-bar { padding:7px; gap:6px; }
+  .user-section { padding:6px; gap:5px; }
+  .lang-select { max-width:108px; font-size:12px; }
+  .extra-controls button, .extra-controls select { padding:8px 9px; font-size:11px; }
+  #textInput { min-width:0; padding:10px 12px; }
+}
+
 </style>
 </head>
 <body>
@@ -488,11 +523,10 @@ body { background: radial-gradient(circle at 50% 0%, #172b55 0%, #0b142b 48%, #0
 <div class="chat-container" id="chatContainer" style="display:none;">
   <div id="chat"></div>
   <button id="clearBtn" title="Clear Chat"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
-</div>
-
-<div id="imagePreviewContainer">
+  <div id="imagePreviewContainer">
   <img id="imagePreview" src="" alt="Preview">
-  <button id="cancelImageBtn">✕</button>
+    <button id="cancelImageBtn">✕</button>
+  </div>
 </div>
 
 <div class="row" id="inputRow" style="display:none;">
@@ -502,7 +536,7 @@ body { background: radial-gradient(circle at 50% 0%, #172b55 0%, #0b142b 48%, #0
   <button class="btn" id="remoteMicBtn" title="Talk"><svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></button>
   <div style="flex: 1; position: relative; display: flex; align-items: center; order: 3;">
     <input type="text" id="textInput" placeholder="Type..." style="width: 100%; order: 0;" />
-    <button id="stopAudioBtn" title="Stop Audio"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+    
   </div>
   <button class="btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg></button>
 </div>
@@ -632,7 +666,7 @@ function wakeServer() { try { fetch(BASE_SERVER_URL + '/health', { mode: 'no-cor
 wakeServer();
 
 const $ = id => document.getElementById(id);
-const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn'), stopAudioBtn = $('stopAudioBtn');
+const chatEl = $('chat'), inputEl = $('textInput'), sendBtn = $('sendBtn');
 const micA = $('micA'), micB = $('micB'), remoteMicBtn = $('remoteMicBtn'), floatingMicBtn = $('floatingMicBtn'), toggleCamBtn = $('toggleCamBtn');
 const langA = $('langA'), langB = $('langB');
 const clearBtn = $('clearBtn'), statusEl = $('status');
@@ -655,7 +689,7 @@ $('btnLogout').addEventListener('click', logoutUser);
 let appMode = 'none';
 let chatHistory = [], isSending = false, isCompressing = false;
 let isTranslatorMode = false;
-let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false;
+let currentAudio = null, attachedImageBase64 = null, attachedFileText = null, currentSpeechId = 0, isBotTalking = false, activeSpeechText = '';
 let ws = null, wsReconnectTimer = null, pingInterval = null, myName = 'User', myLang = 'ar', currentRoomCode = '', shouldReconnect = false, hasJoinedOnce = false;
 let pc = null, localStream = null;
 let playlist = [], currentSongIndex = -1, currentAvatarObjectUrl = null;
@@ -772,7 +806,10 @@ function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;'
 function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
   div.className = 'msg ' + className;
-  div.setAttribute('dir', 'auto');
+  const languageCode = String(lang || '').toLowerCase().split('-')[0];
+  const isArabicText = languageCode === 'ar' || (!languageCode && /[\\u0600-\\u06FF]/.test(String(text || '')));
+  div.setAttribute('dir', isArabicText ? 'rtl' : (languageCode && languageCode !== 'auto' ? 'ltr' : 'auto'));
+  div.style.textAlign = isArabicText ? 'right' : 'left';
   const displayLang = lang ? String(lang).toUpperCase() : 'AUTO';
   if (displayLang !== 'AUTO' || className === 'user-b' || className === 'user-a') {
     const tag = document.createElement('span'); tag.className = 'lang-tag'; tag.textContent = displayLang;
@@ -786,10 +823,13 @@ function addMsg(text, className, lang, imageBase64 = null) {
   }
   if (text) {
     div.insertAdjacentHTML('beforeend', escapeHtml(text).replace(/\n/g, '<br>'));
-    div.addEventListener('click', () => {
-      if (isSending || appMode === 'remote' || appMode === 'meeting') return;
-      div.style.opacity = '0.5'; setTimeout(() => div.style.opacity = '1', 200);
-      if (isTranslatorMode) speak(text, lang || langA.value);
+    div.addEventListener('click', (event) => {
+      if (event.target && event.target.tagName === 'IMG') return;
+      if (isSending) return;
+      div.style.opacity = '0.65'; setTimeout(() => { div.style.opacity = ''; }, 180);
+      const sameMessageIsPlaying = isBotTalking && activeSpeechText === text;
+      if (sameMessageIsPlaying) { stopAudio(); activeSpeechText = ''; }
+      else { activeSpeechText = text; speak(text, lang || langA.value); }
     });
   }
   chatEl.appendChild(div);
@@ -902,7 +942,7 @@ $('copyRoomBtn').addEventListener('click', () => {
 avatarWrap.addEventListener('click', (e) => { if (e.target === closeFullscreen || closeFullscreen.contains(e.target) || e.target === removeAvatarBtn) return; avatarWrap.classList.toggle('fullscreen'); });
 closeFullscreen.addEventListener('click', (e) => { e.stopPropagation(); avatarWrap.classList.remove('fullscreen'); });
 clearBtn.addEventListener('click', () => { chatEl.innerHTML = ''; chatHistory = []; stopAudio(); addMsg('Chat cleared.', 'bot'); });
-stopAudioBtn.addEventListener('click', () => { stopAudio(); if (isManualTranslating) stopManualTranslation(); if (localRecorder && localRecorder.state === 'recording') localRecorder.stop(); });
+// Speech is controlled directly by tapping a chat message.
 toggleCamBtn.addEventListener('click', async () => {
   isCameraOn = !isCameraOn;
   toggleCamBtn.classList.toggle('off', !isCameraOn);
@@ -1266,6 +1306,14 @@ sendBtn.addEventListener('click', () => {
   if (appMode === 'remote' || appMode === 'meeting') { if (t) { addMsg(`You: ${t}`, 'user-a', myLang); sendRemoteMessage(t); inputEl.value = ''; } }
   else { if (t || attachedImageBase64 || attachedFileText) { addMsg(t || (attachedImageBase64 ? '📷 Image' : '📄 File'), 'user-a', langA.value); ask(t, langA.value, langB.value, 'A'); inputEl.value = ''; } }
 });
+inputEl.setAttribute('dir', 'auto');
+inputEl.addEventListener('input', () => {
+  const value = inputEl.value;
+  const firstStrong = value.match(/[\\u0590-\\u08FF]|[A-Za-z\\u00C0-\\u024F]/);
+  const rtl = firstStrong ? /[\\u0590-\\u08FF]/.test(firstStrong[0]) : false;
+  inputEl.dir = rtl ? 'rtl' : 'ltr';
+  inputEl.style.textAlign = rtl ? 'right' : 'left';
+});
 inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!sendBtn.disabled) sendBtn.click(); } });
 
 function buildSystemPrompt(targetLang, sourceLang) {
@@ -1609,6 +1657,7 @@ renderPlaylist();
 async function speak(text, lang) {
   if (!text) return;
   stopAudio();
+  activeSpeechText = text;
   const cleaned = cleanTextForTTS(text);
   if (!cleaned) return;
   const myId = ++currentSpeechId;
@@ -1641,6 +1690,7 @@ async function speak(text, lang) {
 }
 function stopAudio() {
   currentSpeechId++;
+  activeSpeechText = '';
   if (currentAudio) { try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {} currentAudio = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
   isBotTalking = false; setAvatarState(false);
