@@ -807,7 +807,7 @@ function addMsg(text, className, lang, imageBase64 = null) {
   const div = document.createElement('div');
   div.className = 'msg ' + className;
   const languageCode = String(lang || '').toLowerCase().split('-')[0];
-  const isArabicText = languageCode === 'ar' || (!languageCode && /[\\u0600-\\u06FF]/.test(String(text || '')));
+  const isArabicText = languageCode === 'ar' || (!languageCode && /[\u0600-\u06FF]/.test(String(text || '')));
   div.setAttribute('dir', isArabicText ? 'rtl' : (languageCode && languageCode !== 'auto' ? 'ltr' : 'auto'));
   div.style.textAlign = isArabicText ? 'right' : 'left';
   const displayLang = lang ? String(lang).toUpperCase() : 'AUTO';
@@ -827,7 +827,7 @@ function addMsg(text, className, lang, imageBase64 = null) {
       if (event.target && event.target.tagName === 'IMG') return;
       if (isSending) return;
       div.style.opacity = '0.65'; setTimeout(() => { div.style.opacity = ''; }, 180);
-      const sameMessageIsPlaying = isBotTalking && activeSpeechText === text;
+      const sameMessageIsPlaying = activeSpeechText === text;
       if (sameMessageIsPlaying) { stopAudio(); activeSpeechText = ''; }
       else { activeSpeechText = text; speak(text, lang || langA.value); }
     });
@@ -1309,8 +1309,8 @@ sendBtn.addEventListener('click', () => {
 inputEl.setAttribute('dir', 'auto');
 inputEl.addEventListener('input', () => {
   const value = inputEl.value;
-  const firstStrong = value.match(/[\\u0590-\\u08FF]|[A-Za-z\\u00C0-\\u024F]/);
-  const rtl = firstStrong ? /[\\u0590-\\u08FF]/.test(firstStrong[0]) : false;
+  const firstStrong = value.match(/[\u0590-\u08FF]|[A-Za-z\u00C0-\u024F]/);
+  const rtl = firstStrong ? /[\u0590-\u08FF]/.test(firstStrong[0]) : false;
   inputEl.dir = rtl ? 'rtl' : 'ltr';
   inputEl.style.textAlign = rtl ? 'right' : 'left';
 });
@@ -1672,8 +1672,8 @@ async function speak(text, lang) {
     if (myId !== currentSpeechId) return;
     const blob = await res.blob(); const url = URL.createObjectURL(blob);
     currentAudio = new Audio(url);
-    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
-    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; setAvatarState(false); };
+    currentAudio.onended = () => { URL.revokeObjectURL(url); isBotTalking = false; if (activeSpeechText === text) activeSpeechText = ''; setAvatarState(false); };
+    currentAudio.onerror = () => { URL.revokeObjectURL(url); isBotTalking = false; if (activeSpeechText === text) activeSpeechText = ''; setAvatarState(false); };
     await currentAudio.play().catch(() => {});
     return;
   } catch (e) {}
@@ -1682,8 +1682,8 @@ async function speak(text, lang) {
     try {
       const utt = new SpeechSynthesisUtterance(cleaned);
       utt.lang = localeFor(lang || 'ar');
-      utt.onend = () => { isBotTalking = false; setAvatarState(false); };
-      utt.onerror = () => { isBotTalking = false; setAvatarState(false); };
+      utt.onend = () => { isBotTalking = false; if (activeSpeechText === text) activeSpeechText = ''; setAvatarState(false); };
+      utt.onerror = () => { isBotTalking = false; if (activeSpeechText === text) activeSpeechText = ''; setAvatarState(false); };
       speechSynthesis.speak(utt);
     } catch (e) { isBotTalking = false; setAvatarState(false); }
   } else { isBotTalking = false; setAvatarState(false); }
