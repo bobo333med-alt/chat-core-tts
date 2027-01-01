@@ -33,6 +33,11 @@ _GROQ_ENV = os.environ.get("GROQ_API_KEYS", "").strip() or os.environ.get("GROQ_
 GROQ_KEYS = [k.strip() for k in _GROQ_ENV.split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
 GROQ_WHISPER_MODEL = "whisper-large-v3"
+
+SMART_TRANSLATION_API_URL = os.environ.get(
+    "SMART_TRANSLATION_API_URL", "https://smart-translation-api.onrender.com"
+).strip().rstrip("/")
+SMART_TRANSLATION_API_KEY = os.environ.get("SMART_TRANSLATION_API_KEY", "").strip()
 # الأسماء الصحيحة الحالية (llama القديمة أُوقفت في 2026)
 GROQ_CHAT_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
 
@@ -126,6 +131,10 @@ async def lifespan(app):
         logger.info("✅ Deepgram quota fallback configured.")
     else:
         logger.warning("⚠️ DEEPGRAM_API_KEY missing; no STT quota fallback.")
+    if SMART_TRANSLATION_API_KEY:
+        logger.info("✅ Smart Translation API configured.")
+    else:
+        logger.warning("⚠️ SMART_TRANSLATION_API_KEY missing; translation will use existing providers.")
     yield
 
 app = FastAPI(title="Chat-Core API", version="21.6", lifespan=lifespan)
@@ -240,11 +249,50 @@ CACHE_TTL = 3600
 def _cache_key(text: str, src: str, tgt: str) -> str:
     return f"{src}:{tgt}:{hashlib.sha1(text.encode('utf-8')).hexdigest()}"
 
+async def _smart_translation_request(text: str, src_lang: str, tgt_lang: str) -> Optional[str]:
+    """Use the separately hosted Smart Translation API when its client key is configured."""
+    if not SMART_TRANSLATION_API_KEY:
+        return None
+    endpoint = f"{SMART_TRANSLATION_API_URL}/v1/translate/text"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as client:
+            response = await client.post(
+                endpoint,
+                json={
+                    "text": text,
+                    "source_lang": src_lang,
+                    "target_lang": tgt_lang,
+                    "with_audio": False,
+                },
+                headers={"X-API-Key": SMART_TRANSLATION_API_KEY},
+            )
+        if response.status_code >= 400:
+            # Do not log response headers or credentials. Fall back to existing providers.
+            logger.warning("Smart Translation API returned HTTP %s; using existing translation fallback", response.status_code)
+            return None
+        payload = response.json()
+        translated = (payload.get("translated_text") or "").strip()
+        if translated:
+            return translated
+        logger.warning("Smart Translation API returned an empty translation; using existing translation fallback")
+        return None
+    except (httpx.HTTPError, ValueError) as error:
+        logger.warning("Smart Translation API request failed (%s); using existing translation fallback", type(error).__name__)
+        return None
+
+
 async def translate_text(text: str, src_lang: str, tgt_lang: str) -> str:
     if not text or not text.strip() or src_lang == tgt_lang: return text
     k = _cache_key(text, src_lang, tgt_lang)
     item = _trans_cache.get(k)
     if item and time.time() - item[1] < CACHE_TTL: return item[0]
+
+    # Smart Translation API is preferred when configured; existing LLM providers remain fallback.
+    smart_result = await _smart_translation_request(text, src_lang, tgt_lang)
+    if smart_result:
+        _trans_cache[k] = (smart_result, time.time())
+        return smart_result
+
     try:
         result = await call_llm(
             messages=[
@@ -433,6 +481,7 @@ async def health():
         "openrouter_keys": len(OPENROUTER_API_KEYS),
         "groq_keys": len(GROQ_KEYS),
         "deepgram_fallback_configured": bool(os.environ.get("DEEPGRAM_API_KEY", "").strip()),
+        "smart_translation_configured": bool(SMART_TRANSLATION_API_KEY),
     }
 
 @app.post("/rooms/create")
