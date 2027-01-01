@@ -24,7 +24,8 @@ LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "wss://chat-core-ozzy0gzk.livekit.cl
 LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 
-OPENROUTER_API_KEYS = [k.strip() for k in os.environ.get("OPENROUTER_API_KEYS", "").split(",") if k.strip()]
+_OPENROUTER_ENV = os.environ.get("OPENROUTER_API_KEYS", "").strip() or os.environ.get("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_API_KEYS = [k.strip() for k in _OPENROUTER_ENV.split(",") if k.strip()]
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_CHAT_MODELS = ["openai/gpt-oss-120b", "qwen/qwen-2.5-72b-instruct"]
 
