@@ -29,7 +29,8 @@ OPENROUTER_API_KEYS = [k.strip() for k in _OPENROUTER_ENV.split(",") if k.strip(
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 OPENROUTER_CHAT_MODELS = ["openai/gpt-oss-120b", "qwen/qwen-2.5-72b-instruct"]
 
-GROQ_KEYS = [k.strip() for k in os.environ.get("GROQ_API_KEYS", "").split(",") if k.strip()]
+_GROQ_ENV = os.environ.get("GROQ_API_KEYS", "").strip() or os.environ.get("GROQ_API_KEY", "").strip()
+GROQ_KEYS = [k.strip() for k in _GROQ_ENV.split(",") if k.strip()]
 GROQ_BASE = "https://api.groq.com/openai/v1"
 GROQ_WHISPER_MODEL = "whisper-large-v3"
 # الأسماء الصحيحة الحالية (llama القديمة أُوقفت في 2026)
